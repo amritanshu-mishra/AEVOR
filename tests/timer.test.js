@@ -1,0 +1,5 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {newTimer,elapsed,pause,splitSegments,streakStats} from '../static/timer.js';
+test('pause and resume exclude breaks',()=>{const t=newTimer();t.started=1000;pause(t,61000);t.started=121000;pause(t,181000);assert.equal(elapsed(t,241000),120000)});
+test('countdown is capped even when reopened late',()=>{const t=newTimer();t.mode='countdown';t.duration=60000;t.started=1000;pause(t,181000);assert.equal(elapsed(t),60000)});
+test('midnight split preserves duration',()=>{const a=new Date(2027,0,1,23,50).getTime(),b=new Date(2027,0,2,0,10).getTime();assert.deepEqual(splitSegments([[a,b]]),{'2027-01-01':600000,'2027-01-02':600000})});
+test('streak remains alive until missed day and excludes low totals',()=>{const daily={'2027-01-01':25,'2027-01-02':25,'2027-01-03':10,'2027-01-04':25,'2027-01-05':30};assert.deepEqual(streakStats(daily,25,'2027-01-06'),{current:2,best:2,qualifiedToday:false,qualifying:['2027-01-01','2027-01-02','2027-01-04','2027-01-05']});assert.equal(streakStats(daily,25,'2027-01-07').current,0)});

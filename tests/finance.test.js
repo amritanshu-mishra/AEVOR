@@ -1,0 +1,6 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {minor,major,ledgerSummary,newFinance,shiftMonth} from '../static/finance.js';
+test('minor units are exact and currency-specific',()=>{assert.equal(minor('0.10','USD'),10);assert.equal(minor('100.01','INR'),10001);assert.equal(major(10001,'INR'),'100.01');assert.equal(minor('120','JPY'),120);for(const v of ['0','-1','1e3','1.001','NaN'])assert.throws(()=>minor(v,'INR'));assert.throws(()=>minor('1.5','JPY'))});
+test('monthly summaries isolate date and budget, include negative cash flow',()=>{const f=newFinance();f.categories=[{id:'a',name:'Salary',kind:'income'},{id:'b',name:'Rent',kind:'expense'}];f.entries=[{date:'2027-01-01',kind:'income',category:'a',amount:10000},{date:'2027-01-02',kind:'expense',category:'b',amount:12000},{date:'2027-02-01',kind:'income',category:'a',amount:99999}];f.budgets=[{month:'2027-01',category:'b',amount:11000}];const s=ledgerSummary(f,'2027-01');assert.equal(s.net,-2000);assert.equal(s.rate,-20);assert.equal(s.categories[0].budget,11000);assert.equal(s.categories[0].spent,12000);assert.equal(ledgerSummary(f,'2027-03').rate,null)});
+test('month shifts across year boundary',()=>{assert.equal(shiftMonth('2027-01',-1),'2026-12');assert.equal(shiftMonth('2027-12',1),'2028-01')});

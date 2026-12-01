@@ -1,0 +1,4 @@
+import {test} from 'node:test';import assert from 'node:assert/strict';import {monthDays,monthShift,occurrences,materialize,safeUrl} from '../static/planning.js';
+test('calendar leap year and boundary',()=>{assert.equal(monthDays('2028-02').length,29);assert.equal(monthShift('2027-12',1),'2028-01')});
+test('recurring tasks idempotent and weekly schedule',()=>{const r={id:'r',name:'Review',frequency:'weekly',start:'2027-01-01',end:'2027-01-15'},p={tasks:[],routines:[r]};assert.equal(occurrences(r,'2027-01-08'),true);assert.equal(occurrences(r,'2027-01-09'),false);assert.equal(materialize(p,'2027-01-08'),1);assert.equal(materialize(p,'2027-01-08'),0);assert.equal(materialize(p,'2027-01-22'),0);assert.equal(p.tasks[0].due,'2027-01-08')});
+test('resource links reject unsafe URL schemes',()=>{assert.equal(safeUrl('javascript:alert(1)'),'');assert.equal(safeUrl('https://example.org'),'https://example.org/');assert.equal(safeUrl('data:text/html,bad'),'')});

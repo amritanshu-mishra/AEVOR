@@ -1,0 +1,310 @@
+# Aevor · Make time count.
+
+**Personal progress, focus and finance analytics — v1.0.0 (release candidate)**
+
+Aevor is a configurable, multi-user web application for students, professionals and anyone building long-term goals. Each user owns private workspaces; no personal career roadmap, sample transactions or measured achievements are preloaded. An optional study template is available. This project is a self-hostable portfolio SaaS release candidate, not a regulated financial service or an audited production application.
+
+## Features
+
+| Domain | Implemented |
+|---|---|
+| Account | Email/password registration and login, opaque cookie sessions, sign out, optional TOTP authenticator, single-use recovery codes, rate limits, password change, MFA disable, revoke other sessions, account deletion, optional SMTP email verification/reset |
+| Workspaces | Create, rename, switch, delete; private per account; versioned saves and conflict detection |
+| Calendar | Month view, deadline agenda, daily/weekly recurring tasks generated on demand, no duplicate instances |
+| Learning | Subject syllabus, topic status, review queue and seven-day review action |
+| Habits | Custom habits, dated completion and per-habit current/best streak |
+| Career | Custom opportunities, organisations, deadlines, notes and six-stage pipeline |
+| Resources | Bookmark library with categories and notes; HTTP(S) links only |
+| Planning | Custom goals, numeric or task-linked progress, categories, deadline, priority, task statuses and notes |
+| Focus | Custom subjects/topics, stopwatch, countdown, pause/resume, persisted active timer, finished-session logging and midnight splitting |
+| Study | Manual study logs, minutes, PYQs, all attempted questions, correct answers, notes, date-based subject totals and study CSV |
+| Consistency | Current/longest streak, configurable minimum daily minutes, 28-day heatmap |
+| Daily life | Editable numeric, clock-time, Boolean and text metrics; daily entries, targets, journal; default sleep, wake, weight, exercise, screen time, mood and water definitions can be changed |
+| Finance | User-created income/expense categories, transactions with date/amount/note, edit/delete, 12 supported workspace currencies, monthly category budgets, over-budget indicators, month selection, income/expense/net cash flow/savings rate, six-month cash-flow chart and monthly CSV and manual savings goals |
+| Analytics | 7/30/90-day focus totals, active days, PYQs, aggregate question accuracy, subject allocation, daily trend (up to 30 displayed days), metric averages/latest observations, streak summary |
+| Data | JSON backup/import, study and finance CSV, revision conflict handling, local SQLite and production PostgreSQL adapter |
+| Delivery | Responsive web UI, web app manifest, Docker, Vercel entry point, automated local tests and PostgreSQL CI job |
+
+All financial data is manually entered, one currency per workspace. Money is represented in integer minor units (e.g. paise/cents); JPY uses zero decimal places. No live banking, investments, transfers, trading, automatic exchange rates, tax advice or account balances. Net cash flow is not net worth. The savings-rate denominator is income, and no-income periods show no rate. A workspace's UI prevents currency changes after transactions, budgets or savings goals exist. The server validates ledger amounts, dates, types, unique identifiers and category references.
+
+## Screenshots
+
+Captured from the running UI through the local API browser harness using synthetic demonstration records, not preloaded user data.
+
+![Dashboard](docs/screenshots/dashboard.png)
+
+[Calendar](docs/screenshots/calendar.png) · [Finances](docs/screenshots/finances.png) · [Mobile](docs/screenshots/mobile.png)
+
+## Architecture
+
+A modular monolith is a deliberate choice: one deployable service, a single origin, no paid queues, and minimal operational complexity. The frontend uses native ES modules, HTML and CSS rather than a heavy framework; it is a browser application, not a collection of static mockups. A future React/TypeScript migration is optional, not a prerequisite for a credible portfolio project.
+
+```mermaid
+flowchart TD
+    U[User browser] -->|HTTPS same-origin| WEB[Responsive UI]
+    WEB --> PLAN[Calendar goals tasks habits syllabus career resources]
+    WEB --> TIMER[Timer and streak engine]
+    WEB --> FIN[Finance and analytics views]
+    PLAN --> API[Fetch API client]
+    TIMER --> API
+    FIN --> API
+    API --> APP[FastAPI routes and validation]
+    APP --> AUTH[Session and TOTP security]
+    APP --> VALID[Workspace and ledger validation]
+    APP --> MAIL[Optional SMTP email delivery]
+    AUTH --> DB[Persistence adapter]
+    VALID --> DB
+    APP --> DB
+    DB -->|Local| SQLITE[(SQLite)]
+    DB -->|Cloud| PG[(Neon PostgreSQL)]
+```
+
+### Stack
+
+| Layer | Choice | Reason |
+|---|---|---|
+| Presentation | HTML, CSS, native JavaScript | Small build surface, responsive design, accessible native controls |
+| Application | ES modules | API, timing, money calculations, analytics views separated |
+| Backend | Python, FastAPI, Pydantic | Typed request validation, simple REST API |
+| Database | PostgreSQL via psycopg in cloud; SQLite in development | Persistent server-side data and portable local testing |
+| Auth | Scrypt, hashed opaque sessions, TOTP, Fernet | No per-user authentication provider fee |
+| Hosting | Vercel Python serverless + Neon | Personal non-commercial demo, auto-resuming database compute |
+| Quality | pytest, Node test runner, GitHub Actions | Reproducible tests and PostgreSQL CI |
+
+### Database model
+
+```mermaid
+erDiagram
+    USERS ||--o{ SESSIONS : owns
+    USERS ||--|| WORKSPACES : owns
+    USERS ||--o| VERIFIED_EMAILS : verifies
+    USERS ||--o{ EMAIL_TOKENS : requests
+    USERS {
+      bigint id PK
+      text email UK
+      text password
+      text totp
+      text pending_totp
+      bigint last_step
+      text recovery
+    }
+    SESSIONS {
+      text token PK
+      bigint user_id FK
+      bigint expires
+    }
+    WORKSPACES {
+      bigint user_id PK
+      bigint revision
+      text data
+    }
+    VERIFIED_EMAILS {
+      bigint user_id PK
+      bigint verified_at
+    }
+    EMAIL_TOKENS {
+      text token PK
+      bigint user_id FK
+      text purpose
+      bigint expires
+    }
+    ATTEMPTS {
+      text key PK
+      int count
+      bigint until
+    }
+```
+
+The `workspaces.data` field is a JSON-encoded aggregate containing an array of private profiles. Each profile contains goals, tasks, subjects, sessions, metrics, logs, targets, optional timer and optional finance document (categories, entries, budgets, currency), savings, routines, habits, topics, career applications and resources. IDs reference related entities within a profile. This design preserves compatibility with v0.2 backup files and lets a workspace snapshot be saved atomically. It is not a fully normalized analytics warehouse: it limits concurrent edits and document size (approximately 2 MB). Account isolation is enforced by authenticated API queries, not PostgreSQL RLS. No browser database credentials are used.
+
+Next scale milestone: migrate workspace collections into normalized `profiles`, `goals`, `tasks`, `subjects`, `study_sessions`, `metric_definitions`, `metric_values`, `finance_categories`, `finance_entries` and `budgets` tables with per-record versioning, foreign keys and tenant indexes; add database-level policies and SQL aggregation. The current physical schema is the six tables above, not these proposed tables.
+
+### Workflows
+
+```mermaid
+sequenceDiagram
+    participant B as Browser
+    participant A as FastAPI
+    participant D as Database
+    B->>A: Register or log in
+    A->>D: Check rate limits and password hash
+    opt MFA enabled
+        A-->>B: Request TOTP or recovery code
+        B->>A: Credentials and second factor
+        A->>D: Verify and consume code under lock
+    end
+    A-->>B: Secure HTTP-only session cookie
+    B->>A: GET /api/state
+    A->>D: Read authenticated account workspace
+    A-->>B: Workspace and revision
+    B->>A: PUT /api/state with revision
+    A->>D: Compare revision and atomically update
+    A-->>B: New revision or conflict
+```
+
+**Focus session:** Select a custom subject/topic → start stopwatch/countdown → record timestamp → pause stores segment → resume starts new segment → finish splits elapsed time at local midnight → persist study sessions → recalculate daily subject breakdown and streak. Paused time is excluded. Countdown caps elapsed time. Reopen the app to reconcile expired timers; no background job is required. The browser's clock and timezone are trusted for this beta. Active timers are not continuously saved every second.
+
+**Finance:** Choose workspace currency → create categories → record transactions → parse decimal amount into integer minor units → validate on server → save revision → calculate selected-month income, expenses, net and budgets → export CSV. Category deletion is blocked when linked entries or budgets exist in the UI; server rejects orphan references. No external bank credentials needed.
+
+**Analytics:** Filter recorded observations by date, aggregate study minutes, count PYQs and attempted/correct answers, compute weighted accuracy, subject shares, numeric metric averages and current/longest streak. No invented global productivity score. Charts are descriptive, not medical or financial advice.
+
+**Calendar and habits:** Recurring rules use a deterministic rule/date key. The app generates today's instances when a workspace opens and at the next observed date boundary, or a user can generate instances for a selected date. No server cron, and missed past days are not automatically backfilled. Deleting an instance may cause it to be recreated while its rule remains active. Habit history is a set of checked dates; streaks use local calendar days.
+
+**Learning and career:** Create a subject, add topics and review dates, mark topic status and reschedule reviews. Create opportunities with custom names and a fixed stage vocabulary; dates appear on the calendar. Resource links are checked for HTTP(S) schemes. Savings goals are manual allocations, not transfers or verified bank balances.
+
+**Email and account lifecycle:** Optional SMTP sends random single-use tokens (hashed in storage, 30-minute expiry). Verified email is needed for password reset. Reset revokes all sessions and retains MFA. Password change, MFA disable, revocation and deletion require password and fresh MFA or an unused recovery code when enabled. Deletion cascades to account workspace, sessions and email records; database/provider backups may retain historical copies under their retention policies.
+
+```mermaid
+flowchart LR
+  A[Authenticated account] --> B[Request email verification]
+  B --> C[SMTP sends one-time token]
+  C --> D[Confirm and mark verified]
+  D --> E[Request password reset if needed]
+  E --> F[Consume valid reset token]
+  F --> G[Update hash and revoke sessions]
+  G --> H[Log in with password and existing MFA]
+```
+
+## Run locally
+
+Prerequisites: Python 3.12+, Node 22+ (for JS tests), Git. From the project root:
+
+```bash
+python -m venv .venv
+# macOS/Linux
+source .venv/bin/activate
+# Windows PowerShell alternative: .venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+python -m uvicorn aevor.main:app --host 127.0.0.1 --port 8000
+```
+
+Visit http://127.0.0.1:8000. SQLite is initialized automatically in `data/aevor.sqlite3`. Do not commit that directory. Local cookies are non-Secure so HTTP works. For PostgreSQL set `DATABASE_URL` before starting. `.env.example` documents settings; it is not automatically loaded by the app. Use shell environment variables or hosting dashboard.
+
+## Deploy on Vercel + Neon (personal portfolio beta)
+
+1. Create a Neon free project at https://console.neon.tech/. Select a region near your Vercel function region; obtain a **pooled** PostgreSQL connection URL with TLS (`sslmode=require`). Keep it private.
+2. Generate a stable encryption key locally after installing requirements:
+   `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`
+3. Create a private or public GitHub repository called `aevor`. Before pushing, verify `git status` contains no `.env`, credentials, user exports or database files.
+   ```bash
+   git init
+   git add .
+   git commit -m "Release Aevor v1.0 personal analytics platform"
+   git branch -M main
+   git remote add origin https://github.com/YOUR_USERNAME/aevor.git
+   git push -u origin main
+   ```
+4. Import the repository at https://vercel.com/new. Select FastAPI (root `app.py` exports `app`). The included `vercel.json` declares the framework. No frontend build step is needed. Add the following **server-only** environment variables (Production; for previews use separate DB/keys):
+
+   | Variable | Value |
+   |---|---|
+   | `DATABASE_URL` | Neon pooled PostgreSQL URL |
+   | `AEVOR_TOTP_KEY` | Generated Fernet key; save securely outside Git |
+   | `AEVOR_ENV` | `production` |
+   | `AEVOR_SECURE_COOKIE` | `1` |
+   | `AEVOR_ORIGIN` | Your exact deployed HTTPS origin, no trailing slash |
+
+5. Optionally configure `AEVOR_SMTP_HOST`, `AEVOR_SMTP_PORT` (587), `AEVOR_SMTP_FROM`, `AEVOR_SMTP_USER` and `AEVOR_SMTP_PASSWORD` for STARTTLS mail delivery. Provider connectivity and pricing must be checked. Without SMTP, email verification and recovery are unavailable; registration and MFA still work.
+6. Deploy. The database schema is initialized idempotently on first use; verify `/healthz` returns `{"status":"ok"}`. Do not use SQLite on Vercel's ephemeral filesystem. If the framework detector needs explicit selection, choose FastAPI and confirm the root entry point in the build logs. The first request may incur a cold start.
+7. Smoke test: sign up with a disposable account → create a subject → time and finish a session → add finance category, entry and budget → refresh → confirm persistence → enable TOTP → sign out and sign in using new code → test recovery code → confirm a second account sees no previous data. Export a backup. Inspect GitHub Actions including PostgreSQL job. After idle time, open the app again and verify auto-resume. Do not expose real personal data until security review.
+
+### Free-tier availability and trade-offs (checked Nov 30, 2026)
+
+- Vercel Hobby is personal/non-commercial, quota-limited, not an SLA; a commercial SaaS requires an eligible plan/provider. Functions execute on demand. https://vercel.com/docs/plans/hobby
+- Neon Free scales compute to zero after inactivity and normally resumes on connection. There may be wake latency, quota exhaustion or long-inactivity archival policies. No promise of permanent availability. https://neon.com/blog/neon-free-plan-1-gb-per-project and https://neon.com/blog/cutting-storage-costs
+- Supabase Free low-activity projects can pause after seven days; manual restoration may be necessary. Its TOTP auth is free, but not sufficient to satisfy the desired inactivity policy. https://supabase.com/docs/guides/platform/free-project-pausing
+- Cloudflare Workers/D1 is another request-driven option; porting FastAPI and PostgreSQL to Workers/D1 requires a redesign. https://developers.cloudflare.com/workers/platform/limits/
+- Do not use artificial keep-alive traffic to evade platform policies. Check quota and pricing changes, export data, and upgrade when necessary. Domain registration is optional and may cost money; the provider subdomain suffices for a demo.
+
+### Google Authenticator setup
+
+Open Settings → Enable authenticator. In Google Authenticator, add a time-based setup key using the supplied secret and account name. Enter the six-digit code and your password in Aevor. Save the eight recovery codes offline. Google Authenticator is an RFC 6238 code generator, not Google OAuth login. No Google API or Supabase account is needed. Cloud TOTP secrets are encrypted with the configured Fernet key, recovery codes hashed. Preserve the key or existing enrolled accounts may lose MFA access. Existing v0.2 plaintext TOTP secrets are not automatically migrated; use a new cloud database and import workspace JSON, re-enrolling MFA. JSON backups do not include passwords, auth secrets or account sessions.
+
+## HTTP API
+
+| Method | Path | Description |
+|---|---|---|
+| GET | `/healthz` | Database health |
+| POST | `/api/register` | Create account and session |
+| POST | `/api/login` | Password, then TOTP/recovery if enabled |
+| GET | `/api/me` | Current account |
+| POST | `/api/logout` | Revoke current session |
+| POST | `/api/mfa/setup` | Generate setup secret |
+| POST | `/api/mfa/enable` | Verify password and TOTP; issue recovery codes |
+| GET | `/api/config` | Version and email availability |
+| POST | `/api/account/{action}` | Password change, disable MFA, revoke sessions or delete account |
+| POST | `/api/email/verify/request` | Send verification token if SMTP configured |
+| POST | `/api/email/verify/confirm` | Consume verification token |
+| POST | `/api/email/reset/request` | Generic response, send token only for verified accounts |
+| POST | `/api/email/reset/confirm` | Consume reset token and revoke sessions |
+| GET | `/api/state` | Account workspace + revision |
+| PUT | `/api/state` | Validate and persist revisioned document |
+
+Write requests require same-origin context and `X-Aevor-Request: 1`; browser API wrapper handles it. Session cookie is HttpOnly, SameSite=Strict, Secure in cloud. Responses are no-store for APIs. Security headers and CSP are set by FastAPI; verify deployed static assets and responses too.
+
+## Repository structure
+
+```text
+app.py                    # Vercel entry point
+vercel.json               # FastAPI framework config
+aevor/
+  main.py                 # API routes, middleware, account-scoped authorization
+  db.py                   # SQLite / psycopg PostgreSQL adapter
+  security.py             # Password, session hash, TOTP, secret encryption
+  finance.py              # Typed ledger schema and integrity checks
+  workspace.py            # Domain and reference validation
+  account.py              # Reauthentication and MFA checks
+  mail.py                 # Optional SMTP transport
+static/
+  index.html              # Authentication and app shell
+  styles.css              # Responsive design system
+  app.js                  # Main app orchestration and existing workspace views
+  api.js                  # Same-origin fetch wrapper
+  timer.js                # Pure timestamp and streak logic
+  finance.js              # Pure money and cash-flow calculations
+  analytics-ui.js         # Finance and analytics view/controller factory
+  product-ui.js           # Calendar, habits, syllabus, career, resources, savings
+  planning.js             # Pure recurrence/calendar/URL functions
+  manifest.webmanifest   # App metadata (not offline support)
+  favicon.svg
+tests/                    # API, security, timer, finance, planning, browser harness, optional PostgreSQL
+docs/                     # Release checklist, screenshots
+.github/workflows/ci.yml  # Local and real PostgreSQL jobs
+Dockerfile                # Optional container runtime
+requirements.txt
+package.json
+.env.example
+README.md
+```
+
+## Quality checks
+
+```bash
+python -m pip install pytest httpx
+python -m pytest -q
+npm run check
+npm test
+# With actual PostgreSQL test database (never production):
+# DATABASE_URL=postgresql://... python -m pytest -q tests/test_postgres.py
+```
+
+This release passed nine Python tests and ten JavaScript tests locally, plus the Chromium browser harness covering signup, focus, calendar, habit, syllabus, career, resources, savings and persistence. PostgreSQL integration was skipped locally (driver/server unavailable); CI provisions a PostgreSQL service. Email tests use simulated delivery; live SMTP is untested. The harness renders the actual UI and forwards API requests to FastAPI TestClient, rather than a network browser session, because direct navigation was blocked. It does not validate HTTP cookies/CSP/network behaviour in a deployed browser.
+
+To reproduce the optional harness:
+
+```bash
+python -m pip install playwright
+python -m playwright install chromium
+# Set AEVOR_CHROMIUM to a system Chromium path if preferred.
+PYTHONPATH=. python tests/browser_harness.py
+```
+
+On Windows PowerShell, use `$env:PYTHONPATH='.'` and run the Python command. Screenshots are saved to `test-results/` by default. The harness uses disposable SQLite data and synthetic records.
+
+## Release readiness and limitations
+
+This is a v1 feature release candidate, not a claim of production certification. Before accepting real public users: run the PostgreSQL CI job and a deployed browser smoke test, verify SMTP delivery, review account recovery and abuse controls, audit authorization and privacy, test accessibility and concurrency/load, configure monitoring and provider backups, define retention and a privacy policy appropriate to your jurisdiction, and review hosting terms. See [release checklist](docs/RELEASE_CHECKLIST.md). No bank sync, subscription billing, Google OAuth, native mobile app, offline sync, push reminders, automatic device measurements, AI or real-time collaboration. The web manifest alone is not offline support. Data collection is manual. Sensitive health/financial data should not be collected in a public demo. The workspace document is approximately 2 MB maximum; normalized per-record storage is a future scaling migration. Timer timestamps use browser clock/timezone and are not independently verified. Free infrastructure has no guaranteed lifetime availability. The actual deployment is not included; credentials and hosting accounts must be configured by the operator.
+
+## Portfolio description
+
+Aevor — a configurable multi-user productivity and personal finance analytics v1 release candidate. Implemented a Python/FastAPI backend, SQL persistence adapter, MFA, timestamp-based focus tracking, configurable budgets and category-level reports, revisioned workspace synchronization and automated tests. Mention hosted deployment only once it is verified; report actual user metrics only after measurement. Understand and review the AI-assisted code before representing it as your own engineering work.
