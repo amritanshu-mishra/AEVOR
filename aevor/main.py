@@ -16,7 +16,7 @@ DUMMY=sec.password_hash('not a real password')
 @asynccontextmanager
 async def lifespan(app):
     sec.validate_config(); db.init(); yield
-app=FastAPI(title='Aevor',version='1.0.0',lifespan=lifespan,docs_url=None,redoc_url=None,openapi_url=None)
+app=FastAPI(title='Aevor',version='1.1.0',lifespan=lifespan,docs_url=None,redoc_url=None,openapi_url=None)
 
 @app.middleware('http')
 async def protect(request,call_next):
@@ -177,7 +177,7 @@ class EmailRequest(BaseModel):
     password:str=Field(default='',max_length=128)
 
 @app.get('/api/config')
-def config(): return {'email_enabled':mail.configured(),'version':'1.0.0'}
+def config(): return {'email_enabled':mail.configured(),'version':'1.1.0'}
 
 def send_token(u,purpose):
     token=secrets.token_urlsafe(32); now=int(time.time())
@@ -230,6 +230,9 @@ def reset_confirm(body:EmailRequest,request:Request):
         c.execute('DELETE FROM sessions WHERE user_id=?',(row['user_id'],))
         c.execute('DELETE FROM email_tokens WHERE user_id=? AND purpose=?',(row['user_id'],'reset'))
     return {'ok':True} # Existing MFA remains enabled.
+
+from .social import router as social_router
+app.include_router(social_router(identity,rate))
 
 @app.get('/api/state')
 def read_state(u=Depends(identity)):

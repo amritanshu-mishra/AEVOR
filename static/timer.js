@@ -8,9 +8,9 @@ export function pause(t,now=Date.now()){
   if(end>t.started)t.segments.push([t.started,end]);t.started=null;
 }
 export function localDay(ms){const d=new Date(ms);return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;}
-export function splitSegments(segments){
+export function splitSegments(segments,rollover=0){
   const totals={};
-  for(const [start,end] of segments){let p=start;while(p<end){const d=new Date(p);d.setHours(24,0,0,0);const stop=Math.min(end,d.getTime());if(stop<=p)break;const day=localDay(p);totals[day]=(totals[day]||0)+(stop-p);p=stop;}}
+  for(const [start,end] of segments){let p=start;while(p<end){const d=new Date(p);const label=new Date(p);if(label.getHours()<rollover)label.setDate(label.getDate()-1);d.setHours(rollover,0,0,0);if(d.getTime()<=p)d.setDate(d.getDate()+1);const stop=Math.min(end,d.getTime());if(stop<=p)break;const day=localDay(label.getTime());totals[day]=(totals[day]||0)+(stop-p);p=stop;}}
   return totals;
 }
 export function streakStats(daily,threshold,today){

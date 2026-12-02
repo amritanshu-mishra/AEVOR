@@ -61,6 +61,15 @@ def validate(data):
             check(set(l['values'])<=mids,'Unknown daily metric')
         for k in ('minutes','pyqs','streak'):
             if k in targets: check(number(targets[k],1 if k=='streak' else 0,1440 if k!='pyqs' else 1000000),'Invalid daily target')
+        if 'preferences' in p:
+            v=p['preferences'];check(isinstance(v,dict),'Invalid preferences')
+            check(v.get('theme','forest') in ('forest','ocean','lavender','sand','midnight','system'),'Invalid theme')
+            check(v.get('timerStyle','digital') in ('digital','minimal','ring'),'Invalid timer style')
+            check(type(v.get('maxMinutes',480)) is int and 1<=v.get('maxMinutes',480)<=480,'Invalid timer limit')
+            check(type(v.get('rollover',0)) is int and 0<=v.get('rollover',0)<=6,'Invalid day rollover')
+            check(v.get('weekStart','monday') in ('monday','sunday') and v.get('endSound','chime') in ('chime','silent'),'Invalid preference')
+            check(text(v.get('nickname',''),40) and text(v.get('avatar',''),3),'Invalid display profile')
+            for k in ('seconds','awake','soundEffects','quote','caring','garden','sharePresence','shareSubject','nightStatus','friendAlerts'): check(type(v.get(k,False)) is bool,'Invalid setting')
         if 'finance' in p: Finance.model_validate(p['finance'])
         if 'timer' in p:
             t=p['timer'];check(isinstance(t,dict) and t.get('mode') in ('stopwatch','countdown') and number(t.get('duration'),60000,28800000),'Invalid timer')

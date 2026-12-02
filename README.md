@@ -1,6 +1,6 @@
-# Aevor · Make time count.
+# Aevor · Purpose over noise.
 
-**Personal progress, focus and finance analytics — v1.0.0 (release candidate)**
+**Personal progress, focus and finance analytics — v1.1.0 (experience & focus update)**
 
 Aevor is a configurable, multi-user web application for students, professionals and anyone building long-term goals. Each user owns private workspaces; no personal career roadmap, sample transactions or measured achievements are preloaded. An optional study template is available. This project is a self-hostable portfolio SaaS release candidate, not a regulated financial service or an audited production application.
 
@@ -27,13 +27,66 @@ Aevor is a configurable, multi-user web application for students, professionals 
 
 All financial data is manually entered, one currency per workspace. Money is represented in integer minor units (e.g. paise/cents); JPY uses zero decimal places. No live banking, investments, transfers, trading, automatic exchange rates, tax advice or account balances. Net cash flow is not net worth. The savings-rate denominator is income, and no-income periods show no rate. A workspace's UI prevents currency changes after transactions, budgets or savings goals exist. The server validates ledger amounts, dates, types, unique identifiers and category references.
 
+## v1.1 experience update
+
+- A cleaner home overview, grouped navigation, a mobile bottom bar and slide-out menu, touch-size controls and five colour themes plus system mode. Workspace preferences are persisted with account data, not hard-coded to one user.
+- Focus timer styles (digital, minimal, ring), maximum session duration, configurable study-day rollover, Monday/Sunday calendar start, optional seconds, wake lock (supported browsers only), countdown chime, optional reflection and caring mode.
+- Original procedural rain-like, ocean-like, brown-noise and white-noise soundscapes using Web Audio. No third-party recording, copyrighted track, subscription or CDN. Playback starts only from user interaction; browsers may suspend audio or timers in the background. Sound stops when a session is finished or discarded, on sign-out or workspace switch. Paused sessions may continue playing ambience until turned off.
+- Study records by day/week/month/year: subject donut, stacked bar distribution, calendar-period average, explicit share action and monthly focus garden. The garden is a non-competitive visual representation of actual recorded subject time. Existing historical dates are never rewritten when the rollover changes. A new timed session uses the device timezone and chosen rollover. Calendar and task dates continue to use local midnight.
+- Editable student, professional and wellness starter templates; blank remains available. Existing tasks and goals are not replaced. Display nickname and avatar initials are workspace preferences, separate from account identity.
+- Private friend invitations (24-hour, single use), revocable connections and opt-in presence/subject sharing; no search by email, no public directory, no access to the friend's finances, health or workspace. The visible account name is shared when a friend link is accepted. Active presence expires after two minutes unless refreshed, so this is approximate status, not a real-time guarantee. Optional in-app study-start notices poll once per minute while the page is open; no background push. Night display and subject visibility are configurable. Friends are account-wide; presence uses the active workspace's preferences.
+- Forgot password is always visible in sign-in mode. Actual recovery requires verified email and a configured transactional email provider. Existing MFA remains enabled after password reset. SMTP remains supported; Resend HTTPS API is optional for Vercel.
+
+### New module design
+
+```mermaid
+flowchart LR
+    UI[Workspace UI] --> PREF[preferences.js / settings-ui.js]
+    UI --> REP[study-reports.js]
+    UI --> AUDIO[sound.js / Web Audio]
+    UI --> TIMER[timer.js]
+    PREF --> API[Authenticated API]
+    TIMER --> API
+    UI --> SOC[Social API]
+    API --> WS[(Versioned workspace)]
+    SOC --> REL[(Friend invites / friendships / presence)]
+    UI --> AUTH[Reset and verification API]
+    AUTH --> EMAIL[SMTP or Resend HTTPS]
+```
+
+New PostgreSQL/SQLite tables: `friend_invites` (hashed token, inviter, expiry), `friendships` (ordered user pair), `presence` (optional subject, expiry). All reference `users` with cascading deletion. Tables are created idempotently on application startup. Existing workspace format remains version 1; the optional `preferences` object is validated and defaults are applied on read. This is an additive upgrade; do not recreate the existing Neon database.
+
+### Enable password recovery on Vercel
+
+Use either the existing SMTP settings or the Resend API. For Resend, set the following **server-side** environment variables in Vercel and redeploy:
+
+| Variable | Value |
+|---|---|
+| `AEVOR_RESEND_KEY` | Sending-only Resend API key |
+| `AEVOR_RESEND_FROM` | Verified sender (e.g. `Aevor <hello@your-domain.example>`) |
+| `AEVOR_ORIGIN` | Existing public HTTPS URL |
+
+See [Resend API](https://resend.com/docs/api-reference/emails/send-email). The `onboarding@resend.dev` test sender only delivers to the Resend account owner's address; a verified sending domain is required for other recipients ([provider explanation](https://resend.com/docs/knowledge-base/403-error-resend-dev-domain)). Provider quotas and domain costs may apply. Do not add secrets to GitHub. After deployment, sign in, open Settings, verify your email, sign out, and test Forgot password using a test account. Tokens expire in 30 minutes and reset revokes sessions. No provider was connected during local testing; email delivery must be verified in production.
+
+### Upgrading an existing v1.0 installation
+
+1. Export a JSON backup from the live app and store it securely; use a test account for verification. If available, create a database backup/branch as well. Keep `DATABASE_URL`, `AEVOR_TOTP_KEY` and production origin unchanged.
+2. Extract the v1.1 package to a separate folder. Copy its contents into the existing local Git repository, replacing matching source files; preserve `.git`, `.venv`, `.env` and local `data/`. Do not run `git init` or create a new repository.
+3. In that repository, activate the existing environment, run `python -m pip install -r requirements.txt`, `python -m pytest -q`, `npm test`, and `python -m uvicorn aevor.main:app --host 127.0.0.1 --port 8000`. Check the updated interface.
+4. `git status`, `git add .`, `git diff --cached --stat`, check that no secrets or personal database files are staged, `git commit -m "feat: Aevor v1.1 focus and experience update"`, `git push origin main`.
+5. Vercel will build automatically if connected to the production branch. Verify the deployment, account login, saved goals and financial records, and the new features. Keep the old deployment available for rollback. Never rotate the TOTP encryption key casually.
+
+### Validation and remaining limitations
+
+Local checks: 10 Python tests passed, one PostgreSQL test skipped without a configured database; 13 JavaScript tests passed. Browser harness covers registration, visible recovery fallback, existing workflows, report selection, theme changes and mobile navigation. The harness uses a routed local API, not a live production URL. Actual audio on mobile devices, wake lock behaviour, real email delivery, production PostgreSQL and concurrent-device social behaviour need real deployment tests. Google OAuth, photo avatar uploads, language localisation, anonymous feedback/rating and contact support integrations, and push notifications are not part of this update. Sharing via the device share sheet or clipboard is user-initiated. No bank integration or paid service is added automatically.
+
 ## Screenshots
 
 Captured from the running UI through the local API browser harness using synthetic demonstration records, not preloaded user data.
 
 ![Dashboard](docs/screenshots/dashboard.png)
 
-[Calendar](docs/screenshots/calendar.png) · [Finances](docs/screenshots/finances.png) · [Mobile](docs/screenshots/mobile.png)
+[Calendar](docs/screenshots/calendar.png) · [Finances](docs/screenshots/finances.png) · [Mobile](docs/screenshots/mobile.png) · [Study records](docs/screenshots/records.png) · [Dark settings](docs/screenshots/settings.png)
 
 ## Architecture
 
@@ -51,7 +104,7 @@ flowchart TD
     API --> APP[FastAPI routes and validation]
     APP --> AUTH[Session and TOTP security]
     APP --> VALID[Workspace and ledger validation]
-    APP --> MAIL[Optional SMTP email delivery]
+    APP --> MAIL[Optional SMTP or Resend email delivery]
     AUTH --> DB[Persistence adapter]
     VALID --> DB
     APP --> DB

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.0 — Purpose over noise
+
+Mobile navigation and calmer dashboard, workspace themes and templates, focus sounds and timer settings, date-based study records and garden, private friends and opt-in status, visible password recovery and optional Resend delivery. Additive database migration. Existing v1.0 account and workspace format retained. See README for setup and limitations.
+
+# Changelog
+
 ## 1.0.0 — release candidate
 
 - Calendar, dated agenda and recurring daily/weekly task generation.
