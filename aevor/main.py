@@ -8,6 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from . import db, security as sec
 from .workspace import validate
+from .history import enforce_history
 from . import mail
 
 ROOT=Path(__file__).resolve().parent.parent
@@ -16,7 +17,7 @@ DUMMY=sec.password_hash('not a real password')
 @asynccontextmanager
 async def lifespan(app):
     sec.validate_config(); db.init(); yield
-app=FastAPI(title='Aevor',version='1.1.0',lifespan=lifespan,docs_url=None,redoc_url=None,openapi_url=None)
+app=FastAPI(title='Aevor',version='1.2.0',lifespan=lifespan,docs_url=None,redoc_url=None,openapi_url=None)
 
 @app.middleware('http')
 async def protect(request,call_next):
@@ -177,7 +178,7 @@ class EmailRequest(BaseModel):
     password:str=Field(default='',max_length=128)
 
 @app.get('/api/config')
-def config(): return {'email_enabled':mail.configured(),'version':'1.1.0'}
+def config(): return {'email_enabled':mail.configured(),'version':'1.2.0'}
 
 def send_token(u,purpose):
     token=secrets.token_urlsafe(32); now=int(time.time())
@@ -186,7 +187,7 @@ def send_token(u,purpose):
         c.execute(c.for_update('SELECT id FROM users WHERE id=?'),(u['id'],)).fetchone()
         c.execute('DELETE FROM email_tokens WHERE expires<=? OR (user_id=? AND purpose=?)',(now,u['id'],purpose))
         c.execute('INSERT INTO email_tokens VALUES(?,?,?,?)',(sec.digest(token),u['id'],purpose,now+1800))
-    try: mail.deliver(u['email'],'Aevor: '+('verify email' if purpose=='verify' else 'reset password'), 'Copy this single-use token into Aevor. It expires in 30 minutes. If you did not request it, ignore this email.\n\n'+token+'\n\n'+os.environ.get('AEVOR_ORIGIN',''))
+    try: mail.deliver(u['email'],'Aevor: '+('verify email' if purpose=='verify' else 'reset password'), 'Copy this single-use token into Aevor. It expires in 30 minutes. If you did not request it, ignore this email.\n\n'+token+'\n\n'+os.environ.get('AEVOR_ORIGIN','')+('/#reset='+token if purpose=='reset' else ''))
     except Exception:
         with db.connect() as c: c.execute('DELETE FROM email_tokens WHERE token=?',(sec.digest(token),))
         raise HTTPException(503,'Email delivery failed. Try again later.')
@@ -213,7 +214,7 @@ def reset_request(body:EmailRequest,request:Request):
     email=body.email.strip().lower()
     with db.connect() as c:
         rate(c,'reset:'+email,3);rate(c,'reset-ip:'+str(request.client.host),20)
-        u=c.execute('SELECT users.* FROM users JOIN verified_emails ON users.id=verified_emails.user_id WHERE email=?',(email,)).fetchone()
+        u=c.execute('SELECT users.* FROM users WHERE email=?',(email,)).fetchone()
     if u:
         try: send_token(u,'reset')
         except HTTPException: pass # identical response for unknown accounts and delivery failures
@@ -227,12 +228,15 @@ def reset_confirm(body:EmailRequest,request:Request):
         row=c.execute('DELETE FROM email_tokens WHERE token=? AND purpose=? AND expires>? RETURNING user_id',(sec.digest(body.token.strip()),'reset',int(time.time()))).fetchone()
         if not row: raise HTTPException(400,'Invalid or expired token')
         c.execute('UPDATE users SET password=? WHERE id=?',(sec.password_hash(body.password),row['user_id']))
+        c.execute('INSERT INTO verified_emails VALUES(?,?) ON CONFLICT(user_id) DO NOTHING',(row['user_id'],int(time.time())))
         c.execute('DELETE FROM sessions WHERE user_id=?',(row['user_id'],))
         c.execute('DELETE FROM email_tokens WHERE user_id=? AND purpose=?',(row['user_id'],'reset'))
     return {'ok':True} # Existing MFA remains enabled.
 
 from .social import router as social_router
 app.include_router(social_router(identity,rate))
+from .calendar_sync import router as calendar_router
+app.include_router(calendar_router(identity,rate))
 
 @app.get('/api/state')
 def read_state(u=Depends(identity)):
@@ -248,6 +252,11 @@ def write_state(body:State,u=Depends(identity)):
     except ValueError: raise HTTPException(422,'Invalid numeric value')
     if len(payload.encode())>LIMIT-1000: raise HTTPException(413,'Workspace storage limit reached; export and archive data.')
     with db.connect() as c:
+        c.lock()
+        row=c.execute(c.for_update('SELECT * FROM workspaces WHERE user_id=?'),(u['id'],)).fetchone()
+        if row['revision']!=body.revision: raise HTTPException(409,'Another device saved changes. Reload before continuing.')
+        try: enforce_history(json.loads(row['data']) if row['data'] else None,data)
+        except (ValueError,TypeError,KeyError) as exc: raise HTTPException(422,str(exc)[:300])
         changed=c.execute('UPDATE workspaces SET data=?, revision=revision+1 WHERE user_id=? AND revision=?',(payload,u['id'],body.revision)).rowcount
         if not changed: raise HTTPException(409,'Another tab or device saved changes. Export your unsaved work and reload before continuing.')
     return {'revision':body.revision+1}

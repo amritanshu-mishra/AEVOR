@@ -1,5 +1,7 @@
 """Consent-based friend links. No public directory, email exposure, or workspace access."""
-import time, secrets
+import time, secrets, os, io, base64
+import qrcode
+from qrcode.image.svg import SvgPathImage
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from . import db, security
@@ -27,8 +29,20 @@ def router(identity,rate):
         token=secrets.token_urlsafe(24);now=int(time.time())
         with db.connect() as c:
             c.execute('DELETE FROM friend_invites WHERE expires<=? OR user_id=?',(now,u['id']))
-            c.execute('INSERT INTO friend_invites VALUES(?,?,?)',(security.digest(token),u['id'],now+86400))
-        return {'code':token,'expires':now+86400}
+            c.execute('INSERT INTO friend_invites VALUES(?,?,?)',(security.digest(token),u['id'],now+3600))
+        return {'code':token,'expires':now+3600}
+    @r.post('/qr')
+    def qr(body:Code,u=Depends(identity)):
+        from urllib.parse import urlsplit
+        with db.connect() as c:
+            row=c.execute('SELECT user_id FROM friend_invites WHERE token=? AND expires>?',(security.digest(body.code),int(time.time()))).fetchone()
+        if not row or row['user_id']!=u['id']: raise HTTPException(400,'Invalid invitation')
+        # The canonical deployment origin is trusted configuration, never an arbitrary URL.
+        origin=os.getenv('AEVOR_ORIGIN','http://127.0.0.1:8000').rstrip('/')
+        link=origin+'/#invite='+body.code
+        img=qrcode.make(link,image_factory=SvgPathImage,box_size=6,border=4)
+        buf=io.BytesIO(); img.save(buf)
+        return {'link':link,'qr':'data:image/svg+xml;base64,'+base64.b64encode(buf.getvalue()).decode()}
     @r.post('/accept')
     def accept(body:Code,u=Depends(identity)):
         with db.connect() as c: rate(c,'social-accept:'+str(u['id']),12)

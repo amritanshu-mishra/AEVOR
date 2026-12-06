@@ -3,6 +3,7 @@ Original v0.3 documents remain readable and writable. No client-provided owner I
 """
 from datetime import date
 from math import isfinite
+import base64, binascii
 from .finance import Finance
 
 class InvalidWorkspace(ValueError): pass
@@ -69,7 +70,16 @@ def validate(data):
             check(type(v.get('rollover',0)) is int and 0<=v.get('rollover',0)<=6,'Invalid day rollover')
             check(v.get('weekStart','monday') in ('monday','sunday') and v.get('endSound','chime') in ('chime','silent'),'Invalid preference')
             check(text(v.get('nickname',''),40) and text(v.get('avatar',''),3),'Invalid display profile')
+            avatar=v.get('avatarImage','')
+            check(isinstance(avatar,str) and len(avatar)<=180000,'Invalid avatar size')
+            if avatar:
+                check(avatar.startswith('data:image/jpeg;base64,'),'Invalid avatar format')
+                try: raw=base64.b64decode(avatar.split(',',1)[1],validate=True)
+                except (ValueError,binascii.Error): raise InvalidWorkspace('Invalid avatar encoding')
+                check(raw.startswith(b'\xff\xd8') and raw.endswith(b'\xff\xd9'),'Invalid JPEG avatar')
             for k in ('seconds','awake','soundEffects','quote','caring','garden','sharePresence','shareSubject','nightStatus','friendAlerts'): check(type(v.get(k,False)) is bool,'Invalid setting')
+        for r in collection(p,'journal',True):
+            check(day(r.get('date')) and text(r.get('title'),200,True) and text(r.get('body'),20000,True),'Invalid journal entry')
         if 'finance' in p: Finance.model_validate(p['finance'])
         if 'timer' in p:
             t=p['timer'];check(isinstance(t,dict) and t.get('mode') in ('stopwatch','countdown') and number(t.get('duration'),60000,28800000),'Invalid timer')

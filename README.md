@@ -1,15 +1,54 @@
 # Aevor · Purpose over noise.
 
-**Personal progress, focus and finance analytics — v1.1.0 (experience & focus update)**
+**Personal progress, focus and finance analytics — v1.2.0 (workflow and reliability update)**
 
-Aevor is a configurable, multi-user web application for students, professionals and anyone building long-term goals. Each user owns private workspaces; no personal career roadmap, sample transactions or measured achievements are preloaded. An optional study template is available. This project is a self-hostable portfolio SaaS release candidate, not a regulated financial service or an audited production application.
+Aevor is a configurable, multi-user web application for students, professionals and anyone building long-term goals. Each user has one active private workspace; no personal career roadmap, sample transactions or measured achievements are preloaded. An optional study template is available. This project is a self-hostable portfolio SaaS release candidate, not a regulated financial service or an audited production application.
+
+## v1.2 release notes — current behavior
+
+- **Authentication:** corrected hidden-state styling, guarded concurrent login submissions, show/hide passwords in login and security dialogs, reset-token deep links and clear configuration errors. An email token can recover an account that had not yet verified its email; existing MFA remains enabled. Email delivery still requires a verified sender. Reset token tests use simulated delivery.
+- **Workspace:** one active workspace. Existing additional workspaces are preserved read-only in JSON backups. No new workspace creation/switch/delete controls. Do not delete your existing database. Backups must retain existing IDs, timezone and locked records; restoring another account's document is intentionally rejected.
+- **Appearance:** profile photo upload (resized to a 192×192 JPEG, workspace-private), avatar initials fallback, explicit dark/light switch, existing themes, accessible responsive forms, CSS transitions and reduced-motion support.
+- **Study:** visible Log questions / session button, questions attempted/correct fields, question entry after manually finishing a timer, legacy `pyqs` fields retained internally for backward compatibility. Daily goals and analytics count total attempted questions. Old study durations and question data are not rewritten.
+- **Journal:** separate dated private entries with title/body, editing and deletion; old daily reflections remain in daily logs.
+- **Metrics:** closed calendar dates are immutable via the API, including backup imports. Only the current date in the account's IANA timezone can be added/changed/deleted after initial state creation. Timezone is fixed once saved. Historical metric names, types and units cannot change once used; create a new metric instead. Account deletion still removes all records. This is an application policy, not cryptographic immutability against a database administrator.
+- **Friends:** single-use links and locally generated QR codes valid for one hour; links use the URL fragment, not a public directory. Accept requires a signed-in user and explicit confirmation. Presence remains opt-in. Previously created invitations expire under their original rule.
+- **Finance:** choose an existing category or create a new income/expense category inside the transaction form; existing budget and category controls remain.
+- **Analytics:** responsive SVG daily trend with axes and tooltip values; improved chronological streak grid with dates, weekdays, minutes and qualification legend; simpler goal progress action and linked-task view.
+- **Help/share:** clear usage instructions and native share, clipboard, manual-copy fallback.
+- **Google Calendar:** optional OAuth connector, app-created secondary calendar, explicit one-way sync of the first 30 upcoming task/goal/review/career deadlines in the next 90 days. Uses stable IDs to update repeated exports; deleted/completed events must be removed from Google manually. Not two-way or background sync, does not access other calendars. No health/finance data exported.
+- **Steps:** manual entry into today's metric. Google Fit REST API is being retired at the end of 2026; no obsolete integration is shipped. A native Android Health Connect bridge or an eligible Google Health API integration is a separate future project. No automatic step import in this release.
+
+### Google Calendar setup (Vercel)
+
+1. In [Google Cloud Console](https://console.cloud.google.com/), create/select a project and enable Google Calendar API.
+2. Configure Google Auth Platform branding, audience and OAuth consent. For a testing app, add your own Google account as a test user. Request `https://www.googleapis.com/auth/calendar.app.created` (app-created secondary calendars only). Google may impose verification and testing-mode token expiry.
+3. Create a Web application OAuth client. Add the exact redirect URI `https://YOUR-AEVOR-DOMAIN/api/calendar/callback` (replace the domain with the actual production origin). Do not add a trailing slash.
+4. In Vercel → Settings → Environment Variables, set `GOOGLE_CALENDAR_CLIENT_ID`, `GOOGLE_CALENDAR_CLIENT_SECRET`. Preserve `AEVOR_ORIGIN` and `AEVOR_TOTP_KEY`; OAuth refresh tokens and PKCE verifier are encrypted using that key. Never commit or rotate it casually. Redeploy.
+5. In Aevor Calendar, click Connect Google, complete consent, then Sync deadlines. Open Google Calendar and check the **Aevor deadlines** secondary calendar. Repeated sync updates same event IDs; disconnect revokes the refresh token if Google is reachable, but leaves exported events in Google Calendar.
+
+The OAuth callback is protected by expiring one-time state, a SameSite=Lax callback cookie, PKCE and originating session verification. The integration has mocked event tests; live Google OAuth and API behavior have not been verified. Google Login is separate and not included. See [Google Calendar scopes](https://developers.google.com/workspace/calendar/api/auth) and [Google OAuth web server guide](https://developers.google.com/identity/protocols/oauth2/web-server).
+
+### Forgot password setup
+
+In Vercel, preserve the production `AEVOR_ORIGIN` and configure `AEVOR_RESEND_KEY` + `AEVOR_RESEND_FROM` (verified sender/domain), or the documented SMTP variables. Redeploy. A reset email contains a single-use 30-minute token and a clickable `/#reset=...` link. The UI reports generic status to avoid revealing registered accounts; a missing or failed sender can prevent delivery. Existing MFA stays enabled. Test end-to-end using a real mailbox. No hosting or domain purchase is necessary for local testing; a verified sender domain may cost money for public delivery.
+
+### Updating an existing deployment
+
+Export a JSON backup, stop Uvicorn, extract the new ZIP separately, then merge source files into the existing project folder. Preserve `.git`, `.venv`, `.env`, `data/` and database files. Install requirements (new `qrcode` and `tzdata` dependencies). Run `python -m pytest -q`, `npm run check`, `npm test`, and locally verify. Push to the same GitHub repository and Vercel project. New database tables are created on startup. Do not delete Neon or change encryption keys. Historical metrics become locked on the first successful v1.2 write.
+
+### Test status
+
+Local: 14 Python tests passed, 1 PostgreSQL test skipped; 13 JS tests passed; JS syntax checks passed. Browser harness (using embedded modules and mocked network routing to the real local FastAPI TestClient) exercised password toggle, unconfigured reset explanation, single workspace, question logging, journal, goal progress, finance inline category, closed-day form, friend QR, dark mode and mobile layout. Normal network navigation was blocked in the test environment. Production PostgreSQL, OAuth, real email delivery and user-device behavior are not independently verified. See `tests/browser_v12.py` and `tests/test_v12.py`.
+
+The rest of this README retains background architecture and older release notes; v1.2 behavior above supersedes conflicting historical descriptions.
 
 ## Features
 
 | Domain | Implemented |
 |---|---|
 | Account | Email/password registration and login, opaque cookie sessions, sign out, optional TOTP authenticator, single-use recovery codes, rate limits, password change, MFA disable, revoke other sessions, account deletion, optional SMTP email verification/reset |
-| Workspaces | Create, rename, switch, delete; private per account; versioned saves and conflict detection |
+| Workspaces | One active workspace; legacy secondary workspaces archived read-only; versioned saves and conflict detection |
 | Calendar | Month view, deadline agenda, daily/weekly recurring tasks generated on demand, no duplicate instances |
 | Learning | Subject syllabus, topic status, review queue and seven-day review action |
 | Habits | Custom habits, dated completion and per-habit current/best streak |
@@ -17,11 +56,11 @@ Aevor is a configurable, multi-user web application for students, professionals 
 | Resources | Bookmark library with categories and notes; HTTP(S) links only |
 | Planning | Custom goals, numeric or task-linked progress, categories, deadline, priority, task statuses and notes |
 | Focus | Custom subjects/topics, stopwatch, countdown, pause/resume, persisted active timer, finished-session logging and midnight splitting |
-| Study | Manual study logs, minutes, PYQs, all attempted questions, correct answers, notes, date-based subject totals and study CSV |
+| Study | Manual study logs, minutes, questions attempted, correct answers, notes, date-based subject totals and study CSV |
 | Consistency | Current/longest streak, configurable minimum daily minutes, 28-day heatmap |
-| Daily life | Editable numeric, clock-time, Boolean and text metrics; daily entries, targets, journal; default sleep, wake, weight, exercise, screen time, mood and water definitions can be changed |
+| Daily life | Editable numeric, clock-time, Boolean and text metrics; closed-day measurement records locked server-side; separate private journal; default sleep, wake, weight, exercise, screen time, mood and water definitions can be changed |
 | Finance | User-created income/expense categories, transactions with date/amount/note, edit/delete, 12 supported workspace currencies, monthly category budgets, over-budget indicators, month selection, income/expense/net cash flow/savings rate, six-month cash-flow chart and monthly CSV and manual savings goals |
-| Analytics | 7/30/90-day focus totals, active days, PYQs, aggregate question accuracy, subject allocation, daily trend (up to 30 displayed days), metric averages/latest observations, streak summary |
+| Analytics | 7/30/90-day focus totals, active days, questions attempted, aggregate question accuracy, subject allocation, daily trend (up to 30 displayed days), metric averages/latest observations, streak summary |
 | Data | JSON backup/import, study and finance CSV, revision conflict handling, local SQLite and production PostgreSQL adapter |
 | Delivery | Responsive web UI, web app manifest, Docker, Vercel entry point, automated local tests and PostgreSQL CI job |
 
@@ -34,8 +73,8 @@ All financial data is manually entered, one currency per workspace. Money is rep
 - Original procedural rain-like, ocean-like, brown-noise and white-noise soundscapes using Web Audio. No third-party recording, copyrighted track, subscription or CDN. Playback starts only from user interaction; browsers may suspend audio or timers in the background. Sound stops when a session is finished or discarded, on sign-out or workspace switch. Paused sessions may continue playing ambience until turned off.
 - Study records by day/week/month/year: subject donut, stacked bar distribution, calendar-period average, explicit share action and monthly focus garden. The garden is a non-competitive visual representation of actual recorded subject time. Existing historical dates are never rewritten when the rollover changes. A new timed session uses the device timezone and chosen rollover. Calendar and task dates continue to use local midnight.
 - Editable student, professional and wellness starter templates; blank remains available. Existing tasks and goals are not replaced. Display nickname and avatar initials are workspace preferences, separate from account identity.
-- Private friend invitations (24-hour, single use), revocable connections and opt-in presence/subject sharing; no search by email, no public directory, no access to the friend's finances, health or workspace. The visible account name is shared when a friend link is accepted. Active presence expires after two minutes unless refreshed, so this is approximate status, not a real-time guarantee. Optional in-app study-start notices poll once per minute while the page is open; no background push. Night display and subject visibility are configurable. Friends are account-wide; presence uses the active workspace's preferences.
-- Forgot password is always visible in sign-in mode. Actual recovery requires verified email and a configured transactional email provider. Existing MFA remains enabled after password reset. SMTP remains supported; Resend HTTPS API is optional for Vercel.
+- Private friend invitations (one-hour, single use), revocable connections and opt-in presence/subject sharing; no search by email, no public directory, no access to the friend's finances, health or workspace. The visible account name is shared when a friend link is accepted. Active presence expires after two minutes unless refreshed, so this is approximate status, not a real-time guarantee. Optional in-app study-start notices poll once per minute while the page is open; no background push. Night display and subject visibility are configurable. Friends are account-wide; presence uses the active workspace's preferences.
+- Forgot password is always visible in sign-in mode. Actual recovery requires a configured transactional email provider; successful reset proves control of the email and marks it verified. Existing MFA remains enabled after password reset. SMTP remains supported; Resend HTTPS API is optional for Vercel.
 
 ### New module design
 

@@ -60,6 +60,8 @@ def init():
                 'CREATE INDEX IF NOT EXISTS email_tokens_user ON email_tokens(user_id,purpose)',
                 'CREATE TABLE IF NOT EXISTS friend_invites(token TEXT PRIMARY KEY,user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,expires BIGINT NOT NULL)',
                 'CREATE TABLE IF NOT EXISTS friendships(a BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,b BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,PRIMARY KEY(a,b),CHECK(a<b))',
+                'CREATE TABLE IF NOT EXISTS calendar_oauth(token TEXT PRIMARY KEY,user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,session_token TEXT NOT NULL,verifier TEXT NOT NULL,expires BIGINT NOT NULL)',
+                'CREATE TABLE IF NOT EXISTS calendar_connections(user_id BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,calendar_id TEXT NOT NULL,refresh_token TEXT NOT NULL)',
                 'CREATE TABLE IF NOT EXISTS presence(user_id BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,subject TEXT NOT NULL,expires BIGINT NOT NULL)',
             ]: c.execute(sql)
         _initialized.add(key)

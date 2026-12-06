@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.2.0 — Workflow and reliability update
+
+- Single active workspace; retain secondary data as archives.
+- Photo avatars, password visibility, stable authentication visibility, password recovery link and UI.
+- Private journal, simplified question logging, goal progress and transaction category creation.
+- Server-enforced closed-day metric locking, fixed timezone.
+- One-hour friend invitation links and QR codes.
+- Dark mode switch, responsive trend/streak views, reduced-motion animations.
+- Optional one-way Google Calendar OAuth export; manual steps, not Google Fit sync.
+- Tests: 14 Python passed, 1 PostgreSQL skipped; 13 JavaScript passed. Live integrations require configuration.
+
+# Changelog
+
 ## 1.1.0 — Purpose over noise
 
 Mobile navigation and calmer dashboard, workspace themes and templates, focus sounds and timer settings, date-based study records and garden, private friends and opt-in status, visible password recovery and optional Resend delivery. Additive database migration. Existing v1.0 account and workspace format retained. See README for setup and limitations.

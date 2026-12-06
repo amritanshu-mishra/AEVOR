@@ -2,3 +2,6 @@ fastapi==0.128.2
 uvicorn==0.48.0
 psycopg[binary]>=3.2,<4
 cryptography>=44,<49
+
+qrcode>=8,<9
+tzdata>=2025.1

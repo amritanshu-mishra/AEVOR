@@ -14,7 +14,7 @@ with TestClient(app) as client,sync_playwright() as pw:
  def request(path,method,body):
   r=client.request(method,path,headers={'X-Aevor-Request':'1'},content=body);return {'status':r.status_code,'body':r.json()}
  page.expose_function('bridge',request)
- html=(root/'index.html').read_text();html=re.sub(r'<link[^>]+>', '',html);html=html.replace('</head>','<style>'+ (root/'styles.css').read_text()+'</style></head>');html=html.replace('<script type="module" src="/static/app.js"></script>', '<script>window.fetch=async (url,opts={})=>{const r=await window.bridge(url,opts.method||"GET",opts.body||null);return {ok:r.status>=200&&r.status<300,status:r.status,json:async()=>r.body}};</script><script type="module" src="'+module('app.js')+'"></script>')
+ html=(root/'index.html').read_text();html=re.sub(r'<link[^>]+>', '',html);html=html.replace('</head>','<style>'+ (root/'styles.css').read_text()+'</style></head>');html=html.replace('<script type="module" src="/static/app.js?v=12"></script>', '<script>window.fetch=async (url,opts={})=>{const r=await window.bridge(url,opts.method||"GET",opts.body||null);return {ok:r.status>=200&&r.status<300,status:r.status,json:async()=>r.body}};</script><script type="module" src="'+module('app.js')+'"></script>')
  page.set_content(html);page.locator('#forgotPassword').wait_for(state='visible');page.locator('#forgotPassword').click();assert page.get_by_text('Email recovery is not configured',exact=False).count()==1;page.locator('#resetClose').click();page.locator('#authSwitch').click(timeout=5000);page.locator('#authName').fill('Demo User');page.locator('#email').fill('demo@example.org');page.locator('#password').fill('a demo test password');page.locator('#authSubmit').click();page.locator('#app').wait_for(state='visible');page.wait_for_timeout(500)
  def nav(n):page.locator('#nav').get_by_role('button',name=n,exact=True).click()
  def click(a):page.locator('#main [data-action="'+a+'"]').first.click()
@@ -22,7 +22,7 @@ with TestClient(app) as client,sync_playwright() as pw:
   for k,v in d.items():
    el=page.locator('#modalForm [name="'+k+'"]');el.fill(v) if el.evaluate('(e)=>e.tagName')!='SELECT' else el.select_option(v)
   page.locator('#modalForm button[type="submit"]').click();page.locator('#modal').wait_for(state='hidden');page.wait_for_timeout(350)
- nav('Study & focus');click('addSubject');form({'name':'Statistics','category':'Learning'});page.locator('#timerSubject').select_option(label='Statistics');click('timerToggle');page.wait_for_timeout(1200);click('timerSave');page.wait_for_timeout(500)
+ nav('Study & focus');click('addSubject');form({'name':'Statistics','category':'Learning'});page.locator('#timerSubject').select_option(label='Statistics');click('timerToggle');page.wait_for_timeout(1200);click('timerSave');page.locator('#closeModal').click();page.wait_for_timeout(500)
  nav('Learning');click('editTopic');form({'name':'Regression','status':'Learning'});nav('Calendar');click('editRoutine');form({'name':'Review notes'});click('generateRoutines');nav('Tasks');assert page.get_by_text('Review notes',exact=True).count()==1
  nav('Habits');click('editHabit');form({'name':'Read daily'});click('toggleHabit');assert page.get_by_text('1 day streak',exact=False).count()>0
  nav('Career');click('editApplication');form({'name':'Risk analyst internship','company':'Example company','status':'Applied'});assert page.get_by_text('Risk analyst internship',exact=True).count()==1

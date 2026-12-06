@@ -1,0 +1,28 @@
+ .env.example                   |   4 [32m++[m
+ CHANGELOG.md                   |   6 [32m+++[m
+ README.md                      |  61 [32m++++++++++++++++++++++++++[m[31m--[m
+ aevor/db.py                    |   3 [32m++[m
+ aevor/mail.py                  |  10 [32m++++[m[31m-[m
+ aevor/main.py                  |   7 [32m+++[m[31m-[m
+ aevor/social.py                |  51 [32m+++++++++++++++++++++++[m
+ aevor/workspace.py             |   9 [32m+++++[m
+ docs/screenshots/calendar.png  | Bin [31m113059[m -> [32m116297[m bytes
+ docs/screenshots/dashboard.png | Bin [31m178661[m -> [32m154956[m bytes
+ docs/screenshots/finances.png  | Bin [31m133681[m -> [32m140640[m bytes
+ docs/screenshots/mobile.png    | Bin [31m148932[m -> [32m120158[m bytes
+ docs/screenshots/records.png   | Bin [31m0[m -> [32m100922[m bytes
+ docs/screenshots/settings.png  | Bin [31m0[m -> [32m312136[m bytes
+ package.json                   |  11 [32m++++[m[31m-[m
+ static/app.js                  |  90 [32m+++++++++++++++++++++++++++++[m[31m------------[m
+ static/index.html              |   6 [32m+[m[31m--[m
+ static/preferences.js          |   7 [32m++++[m
+ static/product-ui.js           |   2 [32m+[m[31m-[m
+ static/settings-ui.js          |   2 [32m+[m
+ static/sound.js                |  13 [32m++++++[m
+ static/study-reports.js        |  18 [32m+++++++++[m
+ static/styles.css              |  14 [32m+++++++[m
+ static/timer.js                |   4 [32m+[m[31m-[m
+ tests/browser_harness.py       |   6 [32m++[m[31m-[m
+ tests/test_social.py           |  22 [32m++++++++++[m
+ tests/v11.test.js              |   7 [32m++++[m
+ 27 files changed, 310 insertions(+), 43 deletions(-)
