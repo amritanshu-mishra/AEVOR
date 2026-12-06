@@ -62,6 +62,9 @@ def init():
                 'CREATE TABLE IF NOT EXISTS friendships(a BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,b BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,PRIMARY KEY(a,b),CHECK(a<b))',
                 'CREATE TABLE IF NOT EXISTS calendar_oauth(token TEXT PRIMARY KEY,user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,session_token TEXT NOT NULL,verifier TEXT NOT NULL,expires BIGINT NOT NULL)',
                 'CREATE TABLE IF NOT EXISTS calendar_connections(user_id BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,calendar_id TEXT NOT NULL,refresh_token TEXT NOT NULL)',
+                'CREATE TABLE IF NOT EXISTS google_identities(subject TEXT PRIMARY KEY,user_id BIGINT UNIQUE NOT NULL REFERENCES users(id) ON DELETE CASCADE)',
+                'CREATE TABLE IF NOT EXISTS google_oauth(token TEXT PRIMARY KEY,verifier TEXT NOT NULL,nonce TEXT NOT NULL,expires BIGINT NOT NULL)',
+                'CREATE TABLE IF NOT EXISTS google_pending(token TEXT PRIMARY KEY,subject TEXT NOT NULL,email TEXT NOT NULL,name TEXT NOT NULL,authoritative INTEGER NOT NULL,mode TEXT NOT NULL,user_id BIGINT REFERENCES users(id) ON DELETE CASCADE,expires BIGINT NOT NULL)',
                 'CREATE TABLE IF NOT EXISTS presence(user_id BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,subject TEXT NOT NULL,expires BIGINT NOT NULL)',
             ]: c.execute(sql)
         _initialized.add(key)

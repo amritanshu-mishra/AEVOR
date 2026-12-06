@@ -1,10 +1,19 @@
 # Aevor · Purpose over noise.
 
-**Personal progress, focus and finance analytics — v1.2.0 (workflow and reliability update)**
+**Personal progress, focus and finance analytics — v1.3.0 (identity and integration update)**
 
 Aevor is a configurable, multi-user web application for students, professionals and anyone building long-term goals. Each user has one active private workspace; no personal career roadmap, sample transactions or measured achievements are preloaded. An optional study template is available. This project is a self-hostable portfolio SaaS release candidate, not a regulated financial service or an audited production application.
 
-## v1.2 release notes — current behavior
+## v1.3 — Identity and integrations
+
+- Optional Google OpenID Connect sign-in with verified ID tokens, browser-bound expiring state, PKCE, nonce and stable provider subject. Google access/refresh tokens are not stored for login.
+- Existing accounts with the matching email require their Aevor password and existing MFA before first linking. New accounts choose an Aevor password once for recovery and protected settings. Subsequent Google sign-ins require MFA if enabled. Account owners can unlink Google in Settings after reauthentication.
+- Existing Calendar OAuth and email recovery remain separate; login does not request calendar permissions. Password reset delivery failures log only error type/HTTP status, not reset tokens or addresses.
+- Additive tables `google_identities`, `google_oauth`, `google_pending` use foreign keys and unique constraints. Existing account IDs, workspaces and TOTP secrets are preserved.
+- New configuration and deployment walkthrough: [Google Login, Calendar and password reset](docs/INTEGRATIONS.md).
+- Tests: 17 Python passed, 1 PostgreSQL skipped; 13 JavaScript passed. OAuth exchange/verified claims are mocked in integration tests; live Google, SMTP/Resend, PostgreSQL and browser redirect behavior require real deployment verification.
+
+## v1.2 release notes — retained behavior
 
 - **Authentication:** corrected hidden-state styling, guarded concurrent login submissions, show/hide passwords in login and security dialogs, reset-token deep links and clear configuration errors. An email token can recover an account that had not yet verified its email; existing MFA remains enabled. Email delivery still requires a verified sender. Reset token tests use simulated delivery.
 - **Workspace:** one active workspace. Existing additional workspaces are preserved read-only in JSON backups. No new workspace creation/switch/delete controls. Do not delete your existing database. Backups must retain existing IDs, timezone and locked records; restoring another account's document is intentionally rejected.
@@ -27,7 +36,7 @@ Aevor is a configurable, multi-user web application for students, professionals 
 4. In Vercel → Settings → Environment Variables, set `GOOGLE_CALENDAR_CLIENT_ID`, `GOOGLE_CALENDAR_CLIENT_SECRET`. Preserve `AEVOR_ORIGIN` and `AEVOR_TOTP_KEY`; OAuth refresh tokens and PKCE verifier are encrypted using that key. Never commit or rotate it casually. Redeploy.
 5. In Aevor Calendar, click Connect Google, complete consent, then Sync deadlines. Open Google Calendar and check the **Aevor deadlines** secondary calendar. Repeated sync updates same event IDs; disconnect revokes the refresh token if Google is reachable, but leaves exported events in Google Calendar.
 
-The OAuth callback is protected by expiring one-time state, a SameSite=Lax callback cookie, PKCE and originating session verification. The integration has mocked event tests; live Google OAuth and API behavior have not been verified. Google Login is separate and not included. See [Google Calendar scopes](https://developers.google.com/workspace/calendar/api/auth) and [Google OAuth web server guide](https://developers.google.com/identity/protocols/oauth2/web-server).
+The OAuth callback is protected by expiring one-time state, a SameSite=Lax callback cookie, PKCE and originating session verification. The integration has mocked event tests; live Google OAuth and API behavior have not been verified. Google Login is separate and included optionally in v1.3; see the integration guide. See [Google Calendar scopes](https://developers.google.com/workspace/calendar/api/auth) and [Google OAuth web server guide](https://developers.google.com/identity/protocols/oauth2/web-server).
 
 ### Forgot password setup
 
@@ -41,7 +50,7 @@ Export a JSON backup, stop Uvicorn, extract the new ZIP separately, then merge s
 
 Local: 14 Python tests passed, 1 PostgreSQL test skipped; 13 JS tests passed; JS syntax checks passed. Browser harness (using embedded modules and mocked network routing to the real local FastAPI TestClient) exercised password toggle, unconfigured reset explanation, single workspace, question logging, journal, goal progress, finance inline category, closed-day form, friend QR, dark mode and mobile layout. Normal network navigation was blocked in the test environment. Production PostgreSQL, OAuth, real email delivery and user-device behavior are not independently verified. See `tests/browser_v12.py` and `tests/test_v12.py`.
 
-The rest of this README retains background architecture and older release notes; v1.2 behavior above supersedes conflicting historical descriptions.
+The rest of this README retains background architecture and older release notes; v1.3 and retained v1.2 behavior above supersede conflicting historical descriptions.
 
 ## Features
 
@@ -395,7 +404,7 @@ On Windows PowerShell, use `$env:PYTHONPATH='.'` and run the Python command. Scr
 
 ## Release readiness and limitations
 
-This is a v1 feature release candidate, not a claim of production certification. Before accepting real public users: run the PostgreSQL CI job and a deployed browser smoke test, verify SMTP delivery, review account recovery and abuse controls, audit authorization and privacy, test accessibility and concurrency/load, configure monitoring and provider backups, define retention and a privacy policy appropriate to your jurisdiction, and review hosting terms. See [release checklist](docs/RELEASE_CHECKLIST.md). No bank sync, subscription billing, Google OAuth, native mobile app, offline sync, push reminders, automatic device measurements, AI or real-time collaboration. The web manifest alone is not offline support. Data collection is manual. Sensitive health/financial data should not be collected in a public demo. The workspace document is approximately 2 MB maximum; normalized per-record storage is a future scaling migration. Timer timestamps use browser clock/timezone and are not independently verified. Free infrastructure has no guaranteed lifetime availability. The actual deployment is not included; credentials and hosting accounts must be configured by the operator.
+This is a v1 feature release candidate, not a claim of production certification. Before accepting real public users: run the PostgreSQL CI job and a deployed browser smoke test, verify SMTP delivery, review account recovery and abuse controls, audit authorization and privacy, test accessibility and concurrency/load, configure monitoring and provider backups, define retention and a privacy policy appropriate to your jurisdiction, and review hosting terms. See [release checklist](docs/RELEASE_CHECKLIST.md). No bank sync, subscription billing, native mobile app, offline sync, push reminders, automatic device measurements, AI or real-time collaboration. The web manifest alone is not offline support. Data collection is manual. Sensitive health/financial data should not be collected in a public demo. The workspace document is approximately 2 MB maximum; normalized per-record storage is a future scaling migration. Timer timestamps use browser clock/timezone and are not independently verified. Free infrastructure has no guaranteed lifetime availability. The actual deployment is not included; credentials and hosting accounts must be configured by the operator.
 
 ## Portfolio description
 

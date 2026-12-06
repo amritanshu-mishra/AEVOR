@@ -1,5 +1,5 @@
 """Aevor API: authenticated, account-scoped storage and optional MFA."""
-import os, time, json, secrets, re
+import os, time, json, secrets, re, logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 from fastapi import FastAPI, Request, HTTPException, Response, Depends
@@ -17,7 +17,7 @@ DUMMY=sec.password_hash('not a real password')
 @asynccontextmanager
 async def lifespan(app):
     sec.validate_config(); db.init(); yield
-app=FastAPI(title='Aevor',version='1.2.0',lifespan=lifespan,docs_url=None,redoc_url=None,openapi_url=None)
+app=FastAPI(title='Aevor',version='1.3.0',lifespan=lifespan,docs_url=None,redoc_url=None,openapi_url=None)
 
 @app.middleware('http')
 async def protect(request,call_next):
@@ -75,7 +75,7 @@ def public(u,c=None):
     if c is None:
         with db.connect() as conn: return public(u,conn)
     verified=bool(c.execute('SELECT user_id FROM verified_emails WHERE user_id=?',(u['id'],)).fetchone())
-    return {'name':u['name'],'email':u['email'],'mfa':bool(u['totp']),'verified':verified,'email_enabled':mail.configured()}
+    return {'name':u['name'],'email':u['email'],'mfa':bool(u['totp']),'verified':verified,'email_enabled':mail.configured(),'google_linked':bool(c.execute('SELECT user_id FROM google_identities WHERE user_id=?',(u['id'],)).fetchone())}
 
 
 def issue(c,u,response,request):
@@ -154,7 +154,7 @@ from .account import Reauth, verify as reauth
 
 @app.post('/api/account/{action}')
 def account_action(action:str,body:Reauth,request:Request,response:Response,u=Depends(identity)):
-    if action not in ('password','disable-mfa','revoke-sessions','delete'): raise HTTPException(404,'Unknown account action')
+    if action not in ('password','disable-mfa','revoke-sessions','delete','unlink-google'): raise HTTPException(404,'Unknown account action')
     if action=='password' and len(body.new_password)<12: raise HTTPException(422,'New password must have at least 12 characters.')
     with db.connect() as c: rate(c,'account:'+str(u['id']))
     with db.connect() as c:
@@ -166,6 +166,9 @@ def account_action(action:str,body:Reauth,request:Request,response:Response,u=De
             c.execute('DELETE FROM users WHERE id=?',(u['id'],))
             response.delete_cookie(COOKIE,path='/')
             return {'ok':True}
+        if action=='unlink-google':
+            c.execute('DELETE FROM google_identities WHERE user_id=?',(u['id'],))
+            c.execute('DELETE FROM google_pending WHERE user_id=?',(u['id'],))
         if action=='password': c.execute('UPDATE users SET password=? WHERE id=?',(sec.password_hash(body.new_password),u['id']))
         if action=='disable-mfa': c.execute("UPDATE users SET totp=NULL,pending_totp=NULL,last_step=-1,recovery='[]' WHERE id=?",(u['id'],))
         c.execute('DELETE FROM sessions WHERE user_id=?',(u['id'],))
@@ -178,7 +181,7 @@ class EmailRequest(BaseModel):
     password:str=Field(default='',max_length=128)
 
 @app.get('/api/config')
-def config(): return {'email_enabled':mail.configured(),'version':'1.2.0'}
+def config(): return {'email_enabled':mail.configured(),'google_login_enabled':google_login.configured(),'version':'1.3.0'}
 
 def send_token(u,purpose):
     token=secrets.token_urlsafe(32); now=int(time.time())
@@ -188,7 +191,8 @@ def send_token(u,purpose):
         c.execute('DELETE FROM email_tokens WHERE expires<=? OR (user_id=? AND purpose=?)',(now,u['id'],purpose))
         c.execute('INSERT INTO email_tokens VALUES(?,?,?,?)',(sec.digest(token),u['id'],purpose,now+1800))
     try: mail.deliver(u['email'],'Aevor: '+('verify email' if purpose=='verify' else 'reset password'), 'Copy this single-use token into Aevor. It expires in 30 minutes. If you did not request it, ignore this email.\n\n'+token+'\n\n'+os.environ.get('AEVOR_ORIGIN','')+('/#reset='+token if purpose=='reset' else ''))
-    except Exception:
+    except Exception as exc:
+        logging.getLogger('aevor.mail').warning('Email delivery failed: %s (HTTP %s)', type(exc).__name__, getattr(exc,'code','n/a'))
         with db.connect() as c: c.execute('DELETE FROM email_tokens WHERE token=?',(sec.digest(token),))
         raise HTTPException(503,'Email delivery failed. Try again later.')
 
@@ -237,6 +241,8 @@ from .social import router as social_router
 app.include_router(social_router(identity,rate))
 from .calendar_sync import router as calendar_router
 app.include_router(calendar_router(identity,rate))
+from . import google_login
+app.include_router(google_login.router(issue,rate))
 
 @app.get('/api/state')
 def read_state(u=Depends(identity)):

@@ -32,3 +32,6 @@ body{background:var(--bg);color:var(--ink);overflow-x:hidden}.sidebar,nav,.topba
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 
 .heat-label{font-size:10px;color:var(--muted);text-align:center;font-weight:650}.heat-legend{display:flex;flex-wrap:wrap;gap:12px;margin:10px 0}.streak-card .heatmap{margin-top:8px}.trend-svg{max-height:230px}.auth-story h1 br{display:initial}
+
+/* Optional Google sign-in */
+.google-login-area{display:grid;gap:12px;width:100%}.google-login-area[hidden]{display:none!important}.auth-divider{display:flex;align-items:center;gap:12px;color:var(--muted);font-size:12px}.auth-divider:before,.auth-divider:after{content:"";height:1px;background:currentColor;opacity:.22;flex:1}.google-login{display:flex;align-items:center;justify-content:center;gap:10px;min-height:44px}.google-login svg{flex:none}.google-login:disabled{opacity:.6}

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.0 — Identity and integration update
+
+- Optional Google Login with verified OIDC identity, state, nonce, PKCE and one-time completion.
+- Explicit first-time local account linking, MFA preservation, Google unlinking and no duplicate workspace.
+- Separate Calendar authorization and Resend setup documentation.
+- Sanitized email-delivery diagnostics; configuration-gated login button.
+- 17 Python tests passed, 1 PostgreSQL skipped; 13 JavaScript tests passed. Live integrations unverified.
+
 ## 1.2.0 — Workflow and reliability update
 
 - Single active workspace; retain secondary data as archives.

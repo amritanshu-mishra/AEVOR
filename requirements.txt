@@ -5,3 +5,5 @@ cryptography>=44,<49
 
 qrcode>=8,<9
 tzdata>=2025.1
+
+google-auth[requests]>=2.40,<3
