@@ -449,7 +449,7 @@ catch (err) {
 async function verifyEmail(){
  const el=$('modal');el.innerHTML=`<div class="toolbar"><h2>Verify your email</h2><button class="btn sm" id="emailClose">Close</button></div><p>Request a single-use token sent to ${esc(account.email)}. Copy it here within 30 minutes.</p><button class="btn" id="emailSend">Send token</button><form id="emailVerifyForm" class="section-gap">${field('Verification token',input('token',typeof prefill==='string'?prefill:'','text','required maxlength="128"'))}<p id="emailStatus" role="status" class="muted"></p><button class="btn primary">Verify</button></form>`;el.showModal();$('emailClose').onclick=()=>el.close();$('emailSend').onclick=async()=>{const b=$('emailSend');b.disabled=true;try{await api('/email/verify/request','POST');$('emailStatus').textContent='Token sent. Check your inbox.'}catch(e){$('emailStatus').textContent=e.message}finally{b.disabled=false}};$('emailVerifyForm').onsubmit=async e=>{e.preventDefault();try{account=await api('/email/verify/confirm','POST',Object.fromEntries(new FormData(e.target)));el.close();render();toast('Email verified.')}catch(e){$('emailStatus').textContent=e.message}};
 }
-async function resetDialog(prefill=''){const el=$('modal');try{emailEnabled=(await api('/config')).email_enabled}catch(e){toast(e.message);return;}if(!emailEnabled&&!prefill){el.innerHTML='<h2>Forgot your password?</h2><p>Email recovery is not configured for this deployment. The administrator must enable email delivery. After delivery is enabled, request a new reset link.</p><button class="btn" id="resetClose">Close</button>';el.showModal();$('resetClose').onclick=()=>el.close();return;}el.innerHTML=`<div class="toolbar"><h2>Reset password</h2><button class="btn sm" id="resetClose">Close</button></div><p>Receive a single-use email link or paste its token here. Authenticator protection stays enabled.</p><form id="resetRequest">${field('Email',input('email',$('email').value,'email','required'))}<button class="btn">Send reset token</button></form><form id="resetConfirm" class="section-gap">${field('Reset token',input('token',typeof prefill==='string'?prefill:'','text','required maxlength="128"'))}${field('New password',input('password','','password','required minlength="12" autocomplete="new-password"'))}<button class="btn primary">Reset password</button></form><p id="resetStatus" role="status" class="muted"></p>`;el.showModal();$('resetClose').onclick=()=>el.close();$('resetRequest').onsubmit=async e=>{e.preventDefault();try{await api('/email/reset/request','POST',Object.fromEntries(new FormData(e.target)));$('resetStatus').textContent='If an account exists, a reset email will be sent. Check spam and the sender configuration.'}catch(e){$('resetStatus').textContent=e.message}};$('resetConfirm').onsubmit=async e=>{e.preventDefault();try{await api('/email/reset/confirm','POST',Object.fromEntries(new FormData(e.target)));el.close();showAuth();toast('Password reset. Sign in with your new password.')}catch(e){$('resetStatus').textContent=e.message}}}
+async function resetDialog(prefill=''){const el=$('modal');try{emailEnabled=(await api('/config')).email_enabled}catch(e){toast(e.message);return;}if(!emailEnabled&&!prefill){el.innerHTML='<h2>Forgot your password?</h2><p>Email recovery is not configured for this deployment. The administrator must enable email delivery. After delivery is enabled, request a new reset link.</p><p><a href="/api/config/diagnostics" target="_blank" rel="noopener noreferrer">Check deployment configuration</a></p><button class="btn" id="resetClose">Close</button>';el.showModal();$('resetClose').onclick=()=>el.close();return;}el.innerHTML=`<div class="toolbar"><h2>Reset password</h2><button class="btn sm" id="resetClose">Close</button></div><p>Receive a single-use email link or paste its token here. Authenticator protection stays enabled.</p><form id="resetRequest">${field('Email',input('email',$('email').value,'email','required'))}<button class="btn">Send reset token</button></form><form id="resetConfirm" class="section-gap">${field('Reset token',input('token',typeof prefill==='string'?prefill:'','text','required maxlength="128"'))}${field('New password',input('password','','password','required minlength="12" autocomplete="new-password"'))}<button class="btn primary">Reset password</button></form><p id="resetStatus" role="status" class="muted"></p>`;el.showModal();$('resetClose').onclick=()=>el.close();$('resetRequest').onsubmit=async e=>{e.preventDefault();try{await api('/email/reset/request','POST',Object.fromEntries(new FormData(e.target)));$('resetStatus').textContent='If an account exists, a reset email will be sent. Check spam and the sender configuration.'}catch(e){$('resetStatus').textContent=e.message}};$('resetConfirm').onsubmit=async e=>{e.preventDefault();try{await api('/email/reset/confirm','POST',Object.fromEntries(new FormData(e.target)));el.close();showAuth();toast('Password reset. Sign in with your new password.')}catch(e){$('resetStatus').textContent=e.message}}}
 $('forgotPassword').onclick=()=>resetDialog();
 
 async function accountDialog(action){
@@ -512,8 +512,40 @@ function addPasswordToggles(){for(const el of document.querySelectorAll('input[t
 new MutationObserver(addPasswordToggles).observe(document.body,{childList:true,subtree:true});addPasswordToggles();
 const {financeView,analyticsView,financeAction,setMonth,setRange}=createAnalyticsViews({P,today,uid,esc,fmt,num,pct,field,input,select,btn,empty,bar,chart,dateShift,totals,getLog,labelFor,streakCard,modal,toast,update,render,remove,download,$});
 const product=createProductViews({P,today,uid,esc,field,input,select,btn,empty,bar,pct,modal,toast,update,render,remove,labelFor,dateShift});
-async function refreshGoogleLogin(){try{const config=await api('/config');$('googleLoginArea').hidden=!config.google_login_enabled;}catch{$('googleLoginArea').hidden=true;}}
-$('googleLogin').onclick=async()=>{const b=$('googleLogin');if(b.disabled||$('authSubmit').disabled)return;b.disabled=true;$('authSubmit').disabled=true;$('authSwitch').disabled=true;try{const r=await api('/google/start','POST');location.assign(r.url);}catch(e){$('authError').textContent=e.message;b.disabled=false;$('authSubmit').disabled=false;$('authSwitch').disabled=false;}};
+let googleConfig=null,firebaseSignIn=null,firebaseLoad=null,googleConfigGeneration=0;
+async function refreshGoogleLogin(){
+    const generation=++googleConfigGeneration;
+    try{
+        const config=await api('/config');if(generation!==googleConfigGeneration)return;
+        googleConfig=config;const area=$('googleLoginArea'),hint=$('googleLoginHint');
+        area.hidden=false;hint.textContent='';$('googleLogin').hidden=!config.google_login_enabled;
+        if(!config.google_login_enabled){hint.textContent='Google sign-in is not configured. You can still use your Aevor password.';return;}
+        if(config.google_login_provider==='firebase'&&!firebaseSignIn){
+            hint.textContent='Preparing Google sign-in…';$('googleLogin').hidden=true;
+            try{
+                if(!firebaseLoad)firebaseLoad=import('./firebase-login.js?v=14').then(m=>m.prepareFirebase(config.firebase));
+                firebaseSignIn=await firebaseLoad;
+                if(generation!==googleConfigGeneration)return;
+                hint.textContent='';$('googleLogin').hidden=false;
+            }catch(e){firebaseLoad=null;if(generation!==googleConfigGeneration)return;hint.textContent='Google sign-in could not load. Check your connection and reload this page.';}
+        }
+    }catch(e){if(generation!==googleConfigGeneration)return;googleConfig=null;$('googleLoginArea').hidden=false;$('googleLogin').hidden=true;$('googleLoginHint').textContent='Unable to check Google sign-in. Reload or use your Aevor password.';}
+}
+$('googleLogin').onclick=async()=>{
+    const b=$('googleLogin');if(b.disabled||$('authSubmit').disabled||!googleConfig?.google_login_enabled)return;
+    b.disabled=true;$('authSubmit').disabled=true;$('authSwitch').disabled=true;$('authError').textContent='';
+    let redirecting=false;
+    try{
+        if(googleConfig.google_login_provider==='firebase'){
+            if(!firebaseSignIn)throw Error('Google sign-in is still loading. Try again.');
+            await firebaseSignIn(id_token=>api('/google/firebase','POST',{id_token}));
+            await googleContinuation();
+        }else{
+            const r=await api('/google/start','POST');location.assign(r.url);redirecting=true;
+        }
+    }catch(e){const m=await import('./firebase-login.js?v=14');$('authError').textContent=m.firebaseError(e);}
+    finally{if(!redirecting){b.disabled=false;$('authSubmit').disabled=false;$('authSwitch').disabled=false;}}
+};
 window.addEventListener('pageshow',e=>{if(e.persisted&&!$('auth').hidden){$('googleLogin').disabled=false;$('authSubmit').disabled=false;$('authSwitch').disabled=false;refreshGoogleLogin();}});
 async function googleContinuation(){
     const p=await api('/google/pending');

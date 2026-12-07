@@ -1,4 +1,6 @@
-# Aevor v1.3 — integration configuration
+# Aevor — direct OAuth, Calendar and email configuration
+
+For v1.4 Firebase-first setup, see [Firebase update](FIREBASE_UPDATE.md).
 
 Use the existing GitHub repository, Vercel project and Neon database. No Supabase or new Neon service is needed. Do not expose client secrets, DB URLs, TOTP encryption keys or email tokens. No actual Google or email credentials are bundled. Use the canonical production origin (`https://<your-domain>` with no trailing slash), not a temporary Vercel preview URL.
 

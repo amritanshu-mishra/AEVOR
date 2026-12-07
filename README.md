@@ -1,8 +1,16 @@
 # Aevor · Purpose over noise.
 
-**Personal progress, focus and finance analytics — v1.3.0 (identity and integration update)**
+**Personal progress, focus and finance analytics — v1.4.0 (Firebase authentication and configuration repair)**
 
 Aevor is a configurable, multi-user web application for students, professionals and anyone building long-term goals. Each user has one active private workspace; no personal career roadmap, sample transactions or measured achievements are preloaded. An optional study template is available. This project is a self-hostable portfolio SaaS release candidate, not a regulated financial service or an audited production application.
+
+## v1.4 — Firebase authentication and configuration repair
+
+- Firebase Google Sign-In is preferred when its web configuration is complete; direct Google OAuth remains supported as a fallback configuration.
+- Server verifies Firebase ID token signature, audience and issuer, recent Google provider login and stable Google identity. The existing Aevor password, account-linking, TOTP and session flows remain in place. No new database or service-account key required.
+- Non-secret diagnostics at `/api/config/diagnostics` report missing configuration names; `/api/config` reports version and selected provider. Firebase web configuration is intentionally public; secret keys are not returned.
+- Resend configuration accepts the existing Aevor variable names and standard `RESEND_API_KEY` / `RESEND_FROM` aliases. Real email delivery still requires a valid sender/key and permitted recipient.
+- See [v1.4 deployment instructions](docs/FIREBASE_UPDATE.md). Local tests: 22 Python passed, 1 PostgreSQL skipped; 13 JavaScript passed. Firebase identity claims are mocked in API tests; live authentication and email delivery remain unverified.
 
 ## v1.3 — Identity and integrations
 

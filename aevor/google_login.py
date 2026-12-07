@@ -8,7 +8,7 @@ from urllib.parse import urlencode
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
-from . import db, security as sec
+from . import db, security as sec, firebase_login
 from .account import verify as reauth
 from .calendar_sync import request_json
 
@@ -18,7 +18,12 @@ PREFIX='/api/google'
 TTL=600
 
 def configured():
-    return all(os.getenv(k) for k in ('AEVOR_ORIGIN','AEVOR_TOTP_KEY','GOOGLE_LOGIN_CLIENT_ID','GOOGLE_LOGIN_CLIENT_SECRET'))
+    return all(os.getenv(k,'').strip() for k in ('AEVOR_ORIGIN','AEVOR_TOTP_KEY','GOOGLE_LOGIN_CLIENT_ID','GOOGLE_LOGIN_CLIENT_SECRET'))
+
+def any_configured(): return configured() or bool(firebase_login.config())
+
+def diagnostics():
+    return {'ready':configured(),'missing':[k for k in ('AEVOR_ORIGIN','AEVOR_TOTP_KEY','GOOGLE_LOGIN_CLIENT_ID','GOOGLE_LOGIN_CLIENT_SECRET') if not os.getenv(k,'').strip()]}
 
 def secure_cookie():
     return os.getenv('AEVOR_SECURE_COOKIE')=='1' or bool(os.getenv('VERCEL')) or os.getenv('AEVOR_ORIGIN','').startswith('https://')
@@ -48,6 +53,9 @@ def normalized(claims):
     authoritative=email.endswith('@gmail.com') or bool(claims.get('hd'))
     return sub,email,name,int(authoritative)
 
+class FirebaseToken(BaseModel):
+    id_token:str=Field(min_length=20,max_length=12000)
+
 class Completion(BaseModel):
     password:str=Field(default='',max_length=128)
     code:str=Field(default='',max_length=40)
@@ -55,6 +63,29 @@ class Completion(BaseModel):
 
 def router(issue,rate):
     r=APIRouter(prefix=PREFIX)
+    def create_pending(request,response,identity):
+        sub,email,name,authoritative=identity
+        token=secrets.token_urlsafe(32);now=int(time.time())
+        with db.connect() as c:
+            c.execute('DELETE FROM google_pending WHERE expires<=? OR token=?',(now,sec.digest(request.cookies.get(PENDING,''))))
+            linked=c.execute('SELECT user_id FROM google_identities WHERE subject=?',(sub,)).fetchone()
+            existing=c.execute('SELECT id FROM users WHERE email=?',(email,)).fetchone() if not linked else None
+            mode='linked' if linked else ('link' if existing else 'new')
+            uid=linked['user_id'] if linked else existing['id'] if existing else None
+            c.execute('INSERT INTO google_pending VALUES(?,?,?,?,?,?,?,?)',(sec.digest(token),sub,email,name,authoritative,mode,uid,now+TTL))
+        response.set_cookie(PENDING,token,max_age=TTL,httponly=True,secure=secure_cookie(),samesite='strict',path=PREFIX)
+
+    @r.post('/firebase')
+    def firebase_exchange(body:FirebaseToken,request:Request,response:Response):
+        if not firebase_login.config():raise HTTPException(503,'Firebase Google sign-in is not configured.')
+        with db.connect() as c: rate(c,'firebase-login:'+str(request.client.host),30)
+        try:
+            ident=normalized(firebase_login.google_identity(firebase_login.verified_claims(body.id_token)))
+        except Exception:
+            raise HTTPException(401,'Firebase Google identity could not be verified. Sign in again.') from None
+        create_pending(request,response,ident)
+        return {'ok':True}
+
     @r.post('/start')
     def start(request:Request,response:Response):
         if not configured():raise HTTPException(503,'Google sign-in is not configured.')
@@ -85,14 +116,8 @@ def router(issue,rate):
             if status!=200 or not data.get('id_token'):return redirect('failed')
             sub,email,name,authoritative=normalized(verified_claims(data['id_token'],row['nonce']))
         except Exception:return redirect('failed')
-        token=secrets.token_urlsafe(32)
-        with db.connect() as c:
-            linked=c.execute('SELECT user_id FROM google_identities WHERE subject=?',(sub,)).fetchone()
-            existing=c.execute('SELECT id FROM users WHERE email=?',(email,)).fetchone() if not linked else None
-            mode='linked' if linked else ('link' if existing else 'new')
-            uid=linked['user_id'] if linked else existing['id'] if existing else None
-            c.execute('INSERT INTO google_pending VALUES(?,?,?,?,?,?,?,?)',(sec.digest(token),sub,email,name,authoritative,mode,uid,int(time.time())+TTL))
-        resp=redirect('continue');resp.set_cookie(PENDING,token,max_age=TTL,httponly=True,secure=secure_cookie(),samesite='strict',path=PREFIX)
+        resp=redirect('continue')
+        create_pending(request,resp,(sub,email,name,authoritative))
         return resp
     def pending(c,request,lock=False):
         sql='SELECT * FROM google_pending WHERE token=? AND expires>?'
@@ -101,7 +126,7 @@ def router(issue,rate):
         return row
     @r.get('/pending')
     def status(request:Request):
-        if not configured():raise HTTPException(503,'Google sign-in is not configured.')
+        if not any_configured():raise HTTPException(503,'Google sign-in is not configured.')
         with db.connect() as c:
             p=pending(c,request);u=c.execute('SELECT totp,email FROM users WHERE id=?',(p['user_id'],)).fetchone() if p['user_id'] else None
         return {'mode':p['mode'],'email':u['email'] if u else p['email'],'mfa':bool(u and u['totp'])}
@@ -111,7 +136,7 @@ def router(issue,rate):
         response.delete_cookie(PENDING,path=PREFIX);return {'ok':True}
     @r.post('/complete')
     def complete(body:Completion,request:Request,response:Response):
-        if not configured():raise HTTPException(503,'Google sign-in is not configured.')
+        if not any_configured():raise HTTPException(503,'Google sign-in is not configured.')
         key=sec.digest(request.cookies.get(PENDING,''))
         with db.connect() as c:
             rate(c,'google-complete:'+key,8);rate(c,'google-complete-ip:'+str(request.client.host),40)

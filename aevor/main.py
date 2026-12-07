@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 from . import db, security as sec
 from .workspace import validate
 from .history import enforce_history
-from . import mail
+from . import mail, firebase_login
 
 ROOT=Path(__file__).resolve().parent.parent
 COOKIE='aevor_session'; TTL=7*86400; LIMIT=2_000_000
@@ -17,7 +17,7 @@ DUMMY=sec.password_hash('not a real password')
 @asynccontextmanager
 async def lifespan(app):
     sec.validate_config(); db.init(); yield
-app=FastAPI(title='Aevor',version='1.3.0',lifespan=lifespan,docs_url=None,redoc_url=None,openapi_url=None)
+app=FastAPI(title='Aevor',version='1.4.0',lifespan=lifespan,docs_url=None,redoc_url=None,openapi_url=None)
 
 @app.middleware('http')
 async def protect(request,call_next):
@@ -36,7 +36,15 @@ async def protect(request,call_next):
     response.headers['X-Content-Type-Options']='nosniff'
     response.headers['X-Frame-Options']='DENY'
     response.headers['Referrer-Policy']='no-referrer'
-    response.headers['Content-Security-Policy']="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+    fb=firebase_login.config()
+    script="'self'"; connect="'self'"; frame="'none'"
+    if fb:
+        helper='https://'+fb['authDomain']
+        script+=' https://www.gstatic.com https://apis.google.com'
+        connect+=' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com '+helper
+        frame=helper+' https://accounts.google.com'
+        response.headers['Cross-Origin-Opener-Policy']='same-origin-allow-popups'
+    response.headers['Content-Security-Policy']=f"default-src 'self'; script-src {script}; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src {connect}; frame-src {frame}; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
     if request.url.path.startswith('/api'): response.headers['Cache-Control']='no-store'
     if (os.getenv('AEVOR_SECURE_COOKIE')=='1' or bool(os.getenv('VERCEL'))): response.headers['Strict-Transport-Security']='max-age=31536000'
     return response
@@ -181,7 +189,14 @@ class EmailRequest(BaseModel):
     password:str=Field(default='',max_length=128)
 
 @app.get('/api/config')
-def config(): return {'email_enabled':mail.configured(),'google_login_enabled':google_login.configured(),'version':'1.3.0'}
+def config():
+    fb=firebase_login.config()
+    return {'email_enabled':mail.configured(),'google_login_enabled':google_login.any_configured(),'google_login_provider':'firebase' if fb else 'oauth' if google_login.configured() else None,'firebase':fb,'version':'1.4.0'}
+
+@app.get('/api/config/diagnostics')
+def config_diagnostics():
+    return {'version':'1.4.0','firebase':firebase_login.diagnostics(),'google_oauth':google_login.diagnostics(),'email':mail.diagnostics()}
+
 
 def send_token(u,purpose):
     token=secrets.token_urlsafe(32); now=int(time.time())

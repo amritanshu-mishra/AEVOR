@@ -3,14 +3,27 @@ import os, smtplib, ssl, json
 from urllib.request import Request, urlopen
 from email.message import EmailMessage
 
+def value(key): return os.getenv(key,'').strip()
+
+def resend_key(): return value('AEVOR_RESEND_KEY') or value('RESEND_API_KEY')
+def resend_from(): return value('AEVOR_RESEND_FROM') or value('RESEND_FROM')
+
 def configured():
-    return bool(os.getenv('AEVOR_ORIGIN') and ((os.getenv('AEVOR_RESEND_KEY') and os.getenv('AEVOR_RESEND_FROM')) or (os.getenv('AEVOR_SMTP_HOST') and os.getenv('AEVOR_SMTP_FROM'))))
+    return bool(value('AEVOR_ORIGIN') and ((resend_key() and resend_from()) or (value('AEVOR_SMTP_HOST') and value('AEVOR_SMTP_FROM'))))
+
+def diagnostics():
+    missing=[]
+    if not value('AEVOR_ORIGIN'): missing.append('AEVOR_ORIGIN')
+    if not (value('AEVOR_SMTP_HOST') and value('AEVOR_SMTP_FROM')):
+        if not resend_key(): missing.append('AEVOR_RESEND_KEY')
+        if not resend_from(): missing.append('AEVOR_RESEND_FROM')
+    return {'ready':configured(),'missing':missing,'provider':'resend' if resend_key() and resend_from() else 'smtp' if value('AEVOR_SMTP_HOST') and value('AEVOR_SMTP_FROM') else None,'testing_sender':resend_from().endswith('@resend.dev>') or resend_from().endswith('@resend.dev')}
 
 def deliver(email,subject,body):
     if not configured(): raise RuntimeError('Email delivery is not configured')
-    if os.getenv('AEVOR_RESEND_KEY') and os.getenv('AEVOR_RESEND_FROM'):
-        payload=json.dumps({'from':os.environ['AEVOR_RESEND_FROM'],'to':[email],'subject':subject,'text':body}).encode()
-        req=Request('https://api.resend.com/emails',data=payload,headers={'Authorization':'Bearer '+os.environ['AEVOR_RESEND_KEY'],'Content-Type':'application/json','User-Agent':'Aevor/1.1'},method='POST')
+    if resend_key() and resend_from():
+        payload=json.dumps({'from':resend_from(),'to':[email],'subject':subject,'text':body}).encode()
+        req=Request('https://api.resend.com/emails',data=payload,headers={'Authorization':'Bearer '+resend_key(),'Content-Type':'application/json','User-Agent':'Aevor/1.4'},method='POST')
         with urlopen(req,timeout=10) as response: response.read(4096)
         return
     msg=EmailMessage();msg['From']=os.environ['AEVOR_SMTP_FROM'];msg['To']=email;msg['Subject']=subject;msg.set_content(body)

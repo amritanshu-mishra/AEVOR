@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.4.0 — Firebase authentication and configuration repair
+
+- Firebase Google popup and server-side token verification with existing account-linking and MFA.
+- Firebase preference, direct OAuth fallback, explicit login availability messages, restricted Firebase CSP and non-secret configuration diagnostics.
+- Resend aliases and missing-variable diagnostics.
+- 22 Python passed, 1 PostgreSQL skipped; 13 JavaScript passed. Live external services unverified.
+
 ## 1.3.0 — Identity and integration update
 
 - Optional Google Login with verified OIDC identity, state, nonce, PKCE and one-time completion.
